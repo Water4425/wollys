@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import {
-  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING, PLOT,
+  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING, PARKING, PLOT,
 } from '../game/catalog.js';
 import { weekday } from '../game/engine.js';
 import { PriceRow } from './ShelfPanel.jsx';
@@ -247,6 +247,13 @@ function StoreTab({ game, onBuyLand }) {
       </div>
       <p>{t('land.price', { price: money(price) })}</p>
       <p className="muted small-text">{t('land.costs')}</p>
+      <h3>🅿️ {t('parking.title')}</h3>
+      <p>{t('parking.text', { n: game.s.parking, max: PARKING.max })}</p>
+      {game.s.parking < PARKING.max ? (
+        <button className="btn" disabled={game.s.cash < PARKING.price || !game.isOpen} onClick={() => game.buyParking()}>
+          🚗 {t('parking.buy', { price: money(PARKING.price) })}
+        </button>
+      ) : <p className="muted">{t('parking.full')}</p>}
       <h3>🏪 {t('rival.title')}</h3>
       <RivalsPanel game={game} />
     </>

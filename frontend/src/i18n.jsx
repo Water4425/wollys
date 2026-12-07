@@ -95,7 +95,7 @@ const en = {
   'furniture.table': 'Display table', 'furniture.plant': 'Plant',
   'furniture.desc.shelf_small': '4 bears, 1×1',
   'furniture.desc.shelf_large': '10 bears, 2×1',
-  'furniture.desc.table': '6 bears, 2×2, attracts customers',
+  'furniture.desc.table': '6 bears on show, 2×2. Draws customers in; nobody takes bears from it.',
   'furniture.desc.plant': 'Decoration, attracts customers',
 
   'role.cashier': 'Cashier', 'role.stocker': 'Stocker', 'role.guard': 'Security guard',
@@ -346,6 +346,12 @@ const en = {
   'toast.boom': '💥 {name} is gone. The land is free again.',
   'ledger.launcher': 'Missile launcher',
   'ledger.missile': 'Missile launch',
+  'parking.title': 'Parking',
+  'parking.text': '{n} of {max} parking spaces along the street. Customers who come by car park there, and every space brings a few more customers.',
+  'parking.buy': 'Build a parking space ({price})',
+  'parking.full': 'Every parking space is built.',
+  'toast.parkingBought': 'A new parking space is ready.',
+  'ledger.parking': 'Parking space',
 };
 
 const nl = {
@@ -443,7 +449,7 @@ const nl = {
   'furniture.table': 'Presentatietafel', 'furniture.plant': 'Plant',
   'furniture.desc.shelf_small': '4 beren, 1×1',
   'furniture.desc.shelf_large': '10 beren, 2×1',
-  'furniture.desc.table': '6 beren, 2×2, trekt klanten',
+  'furniture.desc.table': '6 beren te kijk, 2×2. Trekt klanten aan; niemand pakt er beren van af.',
   'furniture.desc.plant': 'Decoratie, trekt klanten',
 
   'role.cashier': 'Kassamedewerker', 'role.stocker': 'Vakkenvuller', 'role.guard': 'Beveiliger',
@@ -694,6 +700,12 @@ const nl = {
   'toast.boom': '💥 {name} is weg. De grond is weer vrij.',
   'ledger.launcher': 'Raketlanceerder',
   'ledger.missile': 'Raketlancering',
+  'parking.title': 'Parkeren',
+  'parking.text': '{n} van {max} parkeerplaatsen langs de straat. Klanten die met de auto komen parkeren daar, en elke plaats brengt wat meer klanten.',
+  'parking.buy': 'Parkeerplaats aanleggen ({price})',
+  'parking.full': 'Alle parkeerplaatsen zijn aangelegd.',
+  'toast.parkingBought': 'Er is een nieuwe parkeerplaats.',
+  'ledger.parking': 'Parkeerplaats',
 };
 
 const ru = {
@@ -795,7 +807,7 @@ const ru = {
   'furniture.table': 'Витринный стол', 'furniture.plant': 'Растение',
   'furniture.desc.shelf_small': '4 мишки, 1×1',
   'furniture.desc.shelf_large': '10 мишек, 2×1',
-  'furniture.desc.table': '6 мишек, 2×2, привлекает покупателей',
+  'furniture.desc.table': '6 мишек на витрине, 2×2. Привлекает покупателей; с него мишек не берут.',
   'furniture.desc.plant': 'Украшение, привлекает покупателей',
 
   'role.cashier': 'Кассир', 'role.stocker': 'Работник склада', 'role.guard': 'Охранник', 'role.cleaner': 'Уборщик',
@@ -1036,6 +1048,12 @@ const ru = {
   'toast.boom': '💥 {name} больше нет. Земля снова свободна.',
   'ledger.launcher': 'Ракетная установка',
   'ledger.missile': 'Запуск ракеты',
+  'parking.title': 'Парковка',
+  'parking.text': 'Парковочных мест вдоль улицы: {n} из {max}. Покупатели на машинах паркуются здесь, и каждое место приводит немного больше покупателей.',
+  'parking.buy': 'Построить парковочное место ({price})',
+  'parking.full': 'Все парковочные места построены.',
+  'toast.parkingBought': 'Новое парковочное место готово.',
+  'ledger.parking': 'Парковочное место',
 };
 
 export const DICTS = { en, nl, ru };

@@ -230,11 +230,10 @@ export const rivalMethods = {
       if (c.timer > 0) return;
       const r = this.s.rivals.find((x) => x.id === c.rivalId);
       const back = r && this.outdoorPath(r.door.x, (x, z) => x === Math.floor(c.x) && z === Math.floor(c.z), r.id);
-      const exitX = this.random() < 0.5 ? -4 : LOT_W + 4;
       c.state = 'rivalLeave';
-      c.path = [...(back ? back.reverse() : [{ x: c.x, z: SIDEWALK_Z }]), { x: exitX, z: SIDEWALK_Z }];
+      c.path = [...(back ? back.reverse() : [{ x: c.x, z: SIDEWALK_Z }]), ...this.wayHome(c)];
     } else if (this.move(c, dt)) {
-      this.rt.customers = this.rt.customers.filter((x) => x !== c);
+      this.removeCustomer(c);
     }
   },
 
@@ -336,7 +335,7 @@ export const rivalMethods = {
     for (const c of this.rt.customers) {
       if (c.rivalId === rivalId && c.state === 'rival') {
         c.state = 'rivalLeave';
-        c.path = [{ x: c.x, z: SIDEWALK_Z }, { x: this.random() < 0.5 ? -4 : LOT_W + 4, z: SIDEWALK_Z }];
+        c.path = [{ x: c.x, z: SIDEWALK_Z }, ...this.wayHome(c)];
       }
     }
     s.reputation = Math.max(0, s.reputation - ICBM.reputation);

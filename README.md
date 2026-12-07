@@ -19,6 +19,11 @@ Beyond buying and selling there is more to manage:
   missile launcher (€25,000, €10,000 per launch) wipes a rival store off the lot, at a cost in
   reputation.
 - **Weather**: on rainy days it really rains.
+- **Cars and parking**: traffic drives along the street. Build parking spaces along the curb (in the
+  computer's Store tab); some customers then come by car, park, shop and drive off, and every
+  space brings a few more customers.
+- **Display tables** are only for show: customers (and shoplifters) never take bears from them,
+  but the bears on them draw people in.
 - **Twelve Wolly colours**, each with one shelf price you choose (in the computer or on a shelf).
 - **Shoplifting and litter**: a security guard walks around the store and catches the thieves they
   spot; a security checkpoint (it can stand right in the doorway) sets off an alarm, and the guard
@@ -181,8 +186,8 @@ All game numbers (prices, wholesale costs, demand per colour, wages, rent, custo
 land prices (`LAND`), and so on) are in `frontend/src/game/catalog.js`.
 Events, ads, special orders, litter, loans and goals each have their own block there
 (`DAILY_EVENTS`, `MARKETING`, `SPECIAL_ORDERS`, `LITTER`, `LOANS`, `GOALS`), and so do baskets,
-rivals and the launcher (`BASKETS`, `RIVALS`, `ICBM`). The rival computer players live in
-`frontend/src/game/rivals.js`.
+rivals and the launcher (`BASKETS`, `RIVALS`, `ICBM`, `PARKING`). The rival computer players live in
+`frontend/src/game/rivals.js`, the cars in `frontend/src/game/traffic.js`.
 `frontend/scripts/economy-sim.mjs` plays six weeks with a simple strategy and prints the weekly
 numbers: `cd frontend && node scripts/economy-sim.mjs "$PWD" [normal|cashier]`.
 Shoplifting is tuned with `THEFT` there: the chance a customer is a thief (higher in bigger

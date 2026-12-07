@@ -67,6 +67,7 @@ test('customers buy bears at fair prices and pay at a staffed register', () => {
 
 test('nobody buys at absurd prices', () => {
   const g = new Game(null, { random: seeded(3) });
+  g.theftChance = () => 0; // only about buying
   g.place('shelf_small', 5, 12, 0);
   const f = g.s.furniture[0];
   g.s.inventory.bears.white = 4;
@@ -558,4 +559,44 @@ test('the launcher: costs money, a missile flies and the rival store is gone', (
   assert.equal(g.plotStatus(r.plots[0] % 12, Math.floor(r.plots[0] / 12)), 'buyable', 'the land is free again');
   g.s.cash = 5;
   assert.equal(g.launchMissile(99), false);
+});
+
+test('display tables are only for show: nobody takes bears from them', () => {
+  const g = new Game(null, { random: seeded(4) });
+  g.s.reputation = 100;
+  g.theftChance = () => 0.5;
+  g.s.inventory.furniture.table = 1;
+  const t = g.place('table', 5, 11, 0);
+  g.s.inventory.bears.white = 6;
+  g.fillShelf(t.id, 'white');
+  runMinutes(g, 4 * 60);
+  assert.equal(t.slots.filter(Boolean).length, 6, 'all bears still on the table');
+  assert.equal(g.s.dayStats.sales + g.s.dayStats.stolen, 0);
+  assert.ok(g.bearsOnDisplay() >= 6, 'they still count as bears on display');
+});
+
+test('parking: customers come by car, park, shop and drive away', () => {
+  const g = new Game(null, { random: seeded(8) });
+  g.s.cash = 5000;
+  g.s.reputation = 100;
+  assert.ok(g.buyParking());
+  assert.ok(g.buyParking());
+  assert.equal(g.s.parking, 2);
+  g.hire('cashier');
+  const f = g.place('shelf_small', 5, 11, 0);
+  g.s.inventory.bears.white = 200;
+  const seen = { parked: false, out: false, gone: false, traffic: false };
+  for (let i = 0; i < 6 * 60 * 2; i++) {
+    if (i % 20 === 0) g.fillShelf(f.id, 'white');
+    g.tick(0.25);
+    if (g.rt.cars.some((c) => c.state === 'parked')) seen.parked = true;
+    if (g.rt.customers.some((c) => c.carId)) seen.out = true;
+    if (g.rt.cars.some((c) => c.state === 'unpark')) seen.gone = true;
+    if (g.rt.cars.some((c) => c.bay === null)) seen.traffic = true;
+    // never two cars in one bay
+    const bays = g.rt.cars.filter((c) => c.bay !== null).map((c) => c.bay);
+    assert.equal(new Set(bays).size, bays.length);
+  }
+  assert.deepEqual(seen, { parked: true, out: true, gone: true, traffic: true });
+  assert.ok(g.s.dayStats.sales > 0);
 });

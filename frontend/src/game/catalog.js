@@ -66,7 +66,8 @@ export const BEAR_BOXES = [
 export const FURNITURE = {
   shelf_small: { price: 120, w: 1, d: 1, slots: 4, power: 4, appeal: 0 },
   shelf_large: { price: 280, w: 2, d: 1, slots: 10, power: 7, appeal: 0 },
-  table: { price: 220, w: 2, d: 2, slots: 6, power: 3, appeal: 0.05 },
+  // displayOnly: bears on show; customers (and shoplifters) never take them, but they draw people in
+  table: { price: 220, w: 2, d: 2, slots: 6, power: 3, appeal: 0.05, displayOnly: true },
   plant: { price: 35, w: 1, d: 1, slots: 0, power: 0, appeal: 0.03 },
   // a security gate: a shoplifter who walks past it sets off the alarm
   // walkThrough: people walk through it, so it can stand in the doorway
@@ -195,6 +196,14 @@ export const HOUR_CURVE = [0.4, 0.6, 0.8, 0.9, 1.1, 1.0, 0.9, 1.0, 1.1, 1.2, 0.9
 export const PEAK_CUSTOMERS_PER_HOUR = 4;
 export const QUEUE_PATIENCE = 40; // game minutes a customer waits at the register
 export const WALK_SPEED = 1.2; // metres per game minute
+
+/**
+ * Parking spaces along the curb in front of the lot, bought in the computer (`price` each, at most
+ * `max`). Each space brings `boost` more customers; while a space is free a customer comes by car
+ * with chance `carShare`. Passing traffic: about `trafficPerHour` cars an hour. Speeds in metres
+ * per game minute.
+ */
+export const PARKING = { price: 600, max: 8, boost: 0.04, carShare: 0.4, trafficPerHour: 25, carSpeed: 7 };
 
 /**
  * If you have real 3D meshes for the bears, put a .glb in frontend/public/models/

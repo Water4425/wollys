@@ -4,13 +4,14 @@
 // customers walking around; those are not saved (closing time clears them anyway).
 
 import {
-  BANKRUPT_LIMIT, BASKETS, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  BANKRUPT_LIMIT, BASKETS, PARKING, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
   DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_D, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
   QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
   DAILY_EVENTS, GOALS, LITTER, LOANS, MARKETING, SPECIAL_ORDERS,
 } from './catalog.js';
 import { rivalMethods } from './rivals.js';
+import { BAY_Z, trafficMethods } from './traffic.js';
 
 export const SAVE_VERSION = 3;
 const PLOTS_W = LOT_W / PLOT;
@@ -96,6 +97,7 @@ export function newState() {
     rivals: [], // rival stores: {id, name, color, plots, status: 'building' | 'open', progress, door}
     nextRivalId: 1,
     launcher: false,
+    parking: 0, // parking spaces built along the curb
   };
 }
 
@@ -161,7 +163,7 @@ export class Game {
     this.random = random;
     this.rt = {
       customers: [], queue: [], staff: [], nextCid: 1, alarms: {},
-      rivalPeople: [], missiles: [], explosions: [], craters: [],
+      rivalPeople: [], missiles: [], explosions: [], craters: [], cars: [],
     };
     this.listeners = new Set();
     this.events = [];
@@ -930,6 +932,7 @@ export class Game {
     for (const c of [...this.rt.customers]) this.updateCustomer(c, dt);
     this.updateStaff(dt);
     this.updateRivals(dt);
+    this.updateTraffic(dt);
 
     if (this.arrivedPackages().length > before) this.notify('toast.delivered');
     if (this.s.minute >= DAY_END) this.endDay();
@@ -953,7 +956,9 @@ export class Game {
     const event = DAILY_EVENTS[this.s.event?.key]?.customers ?? 1;
     const perHour = PEAK_CUSTOMERS_PER_HOUR * curve * display * repMul * size * (1 + this.appeal())
       * event * (1 + this.marketingBoost()) * (1 - this.litterPenalty());
-    if (this.random() < (perHour / 60) * dt) this.spawnCustomer();
+    const parking = 1 + PARKING.boost * this.s.parking;
+    // some come by car (they get out once it is parked); the rest walk up the street
+    if (this.random() < (perHour * parking / 60) * dt && !this.tryCarArrival()) this.spawnCustomer();
   }
 
   /** A colour weighted by demand (and today's trend). `allowAny`: sometimes any Wolly will do (null). */
@@ -970,14 +975,16 @@ export class Game {
     return 'white';
   }
 
-  spawnCustomer() {
+  /** A customer walks up the street, or gets out of `car` (parked in a bay). */
+  spawnCustomer({ car = null } = {}) {
     const L = this.layout;
     const fromLeft = this.random() < 0.5;
     const shirts = ['#e07a5f', '#3d405b', '#81b29a', '#f2cc8f', '#6d597a', '#457b9d', '#e63946', '#2a9d8f'];
     const c = {
       id: this.rt.nextCid++,
-      x: fromLeft ? -4 : this.s.width + 4,
-      z: this.s.depth + 1.8,
+      x: car ? car.x : fromLeft ? -4 : this.s.width + 4,
+      z: car ? BAY_Z - 0.9 : this.s.depth + 1.8,
+      carId: car?.id ?? null,
       heading: 0,
       path: [],
       state: 'enter',
@@ -1019,13 +1026,17 @@ export class Game {
     }
     const inside = shelf ? this.pathToFurniture(from, shelf) : this.pathToRandomSpot(from);
     if (!inside) return;
-    c.path = [{ x: L.outsideDoor.x, z: this.s.depth + 1.8 }, L.outsideDoor, ...via, ...inside.map(center)];
+    c.path = [
+      ...(car ? [{ x: car.x, z: this.s.depth + 1.8 }] : []),
+      { x: L.outsideDoor.x, z: this.s.depth + 1.8 }, L.outsideDoor, ...via, ...inside.map(center),
+    ];
     this.rt.customers.push(c);
   }
 
   /** The shelf a customer heads to: one with their color, or (if flexible) any with bears. */
   chooseShelf(c, skipId = null) {
-    const stocked = this.s.furniture.filter((f) => f.id !== skipId && f.slots.some(Boolean));
+    const stocked = this.s.furniture.filter((f) => f.id !== skipId && !FURNITURE[f.type].displayOnly
+      && f.slots.some(Boolean));
     let options = c.want ? stocked.filter((f) => f.slots.includes(c.want)) : stocked;
     if (!options.length && c.flexible) options = stocked;
     if (!options.length) return null;
@@ -1124,7 +1135,7 @@ export class Game {
         if (c.timer <= 0) this.completeSale(c);
         break;
       case 'leave':
-        if (this.move(c, dt)) this.rt.customers = this.rt.customers.filter((x) => x !== c);
+        if (this.move(c, dt)) this.removeCustomer(c);
         break;
       case 'rival':
       case 'rivalLeave':
@@ -1333,8 +1344,21 @@ export class Game {
     const inside = c.z < this.s.depth
       ? this.findPath({ x: c.x, z: c.z }, (x, z) => x === L.door.x && z === L.door.z) ?? [L.door]
       : [];
+    c.path = [...inside.map(center), L.outsideDoor, { x: L.outsideDoor.x, z: this.s.depth + 1.8 }, ...this.wayHome(c)];
+  }
+
+  /** From the sidewalk: back to their car, or off along the street. */
+  wayHome(c) {
+    const car = this.carOf(c);
+    if (car) return [{ x: car.x, z: this.s.depth + 1.8 }, { x: car.x, z: BAY_Z - 0.9 }];
     const exitX = this.random() < 0.5 ? -4 : this.s.width + 4;
-    c.path = [...inside.map(center), L.outsideDoor, { x: L.outsideDoor.x, z: this.s.depth + 1.8 }, { x: exitX, z: this.s.depth + 1.8 }];
+    return [{ x: exitX, z: this.s.depth + 1.8 }];
+  }
+
+  /** A customer is gone: off the street, or into their car, which drives away. */
+  removeCustomer(c) {
+    this.rt.customers = this.rt.customers.filter((x) => x !== c);
+    this.driveOff(this.carOf(c));
   }
 
   /** After furniture changes, customers walking somewhere inside get a fresh route. */
@@ -1524,6 +1548,7 @@ export class Game {
       else for (const it of c.items ?? []) s.inventory.bears[it.color]++;
     }
     this.rt.customers = [];
+    this.rt.cars = []; // the street empties after closing
     this.rt.queue = [];
     this.syncStaff();
     for (const st of this.rt.staff) {
@@ -1597,4 +1622,4 @@ function center(c) {
   return { x: c.x + 0.5, z: c.z + 0.5 };
 }
 
-Object.assign(Game.prototype, rivalMethods);
+Object.assign(Game.prototype, rivalMethods, trafficMethods);

@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { DOOR_X, FURNITURE, LOT_D, LOT_W, PLOT, RIVALS, STORE_START_W, STORE_Z0 } from './catalog.js';
 import { LAUNCHER_POS } from './rivals.js';
+import { BAY_W, BAY_Z, bayX } from './traffic.js';
 import { footprint } from './engine.js';
 import { Bear } from './Bear.jsx';
 
@@ -51,6 +52,11 @@ const M = {
   nose: mat('#c62828'),
   smoke: mat('#d8d8d8', { transparent: true, opacity: 0.55, depthWrite: false }),
   scorch: mat('#2b2622'),
+  glass: mat('#2a3a4a', { metalness: 0.4, roughness: 0.15 }),
+  lamp: mat('#fff6d0', { emissive: '#fff2b0', emissiveIntensity: 0.6 }),
+  rear: mat('#b3261e', { emissive: '#7a0d08', emissiveIntensity: 0.5 }),
+  paint: mat('#f4f4f4'),
+  signBlue: mat('#1f5fbf'),
   rubble: mat('#7b6f66'),
   zone: mat('#5aa9e6', { transparent: true, opacity: 0.3, depthWrite: false }),
   landOk: mat('#7ddf64', { transparent: true, opacity: 0.55, depthWrite: false }),
@@ -985,6 +991,81 @@ function Crater({ k }) {
   );
 }
 
+// ---------- cars and parking ----------
+
+const carMats = new Map();
+function carMat(color) {
+  if (!carMats.has(color)) carMats.set(color, mat(color, { metalness: 0.35, roughness: 0.35 }));
+  return carMats.get(color);
+}
+
+/** A small car, nose towards +z; follows the game's car every frame. */
+function Car({ car }) {
+  const ref = useRef();
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    g.position.set(car.x, 0, car.z);
+    g.rotation.y = car.heading;
+  });
+  const body = carMat(car.color);
+  return (
+    <group ref={ref} position={[car.x, 0, car.z]} rotation={[0, car.heading, 0]}>
+      <Box material={body} position={[0, 0.42, 0]} scale={[1.1, 0.42, 2.3]} />
+      <Box material={body} position={[0, 0.8, -0.12]} scale={[0.98, 0.36, 1.25]} />
+      <Box material={M.glass} position={[0, 0.8, -0.12]} scale={[1.0, 0.28, 1.1]} />
+      <Box material={M.lamp} position={[0.35, 0.45, 1.16]} scale={[0.22, 0.1, 0.03]} />
+      <Box material={M.lamp} position={[-0.35, 0.45, 1.16]} scale={[0.22, 0.1, 0.03]} />
+      <Box material={M.rear} position={[0.38, 0.47, -1.16]} scale={[0.2, 0.1, 0.03]} />
+      <Box material={M.rear} position={[-0.38, 0.47, -1.16]} scale={[0.2, 0.1, 0.03]} />
+      {[-0.55, 0.55].map((x) => [-0.75, 0.75].map((z) => (
+        <mesh key={`${x}${z}`} geometry={cylinder} material={M.tyre} position={[x, 0.22, z]}
+          rotation={[0, 0, Math.PI / 2]} scale={[0.22, 0.16, 0.22]} />
+      )))}
+    </group>
+  );
+}
+
+/** Painted parking bays along the curb, and a blue P sign on the sidewalk. */
+function Parking({ count }) {
+  if (!count) return null;
+  const x0 = bayX(0) - BAY_W / 2;
+  const x1 = bayX(count - 1) + BAY_W / 2;
+  return (
+    <group>
+      {Array.from({ length: count + 1 }, (_, i) => (
+        <Box key={i} material={M.paint} position={[x0 + i * BAY_W, 0.003, BAY_Z]} scale={[0.08, 0.01, 1.3]} />
+      ))}
+      <Box material={M.paint} position={[(x0 + x1) / 2, 0.003, BAY_Z + 0.65]} scale={[x1 - x0, 0.01, 0.08]} />
+      <group position={[x0 + 0.3, 0, BAY_Z - 1.05]}>
+        <mesh geometry={cylinder} material={M.metal} position={[0, 0.8, 0]} scale={[0.04, 1.6, 0.04]} />
+        <Box material={M.signBlue} position={[0, 1.6, 0.03]} scale={[0.5, 0.5, 0.04]} />
+        <mesh position={[0, 1.6, 0.06]}>
+          <planeGeometry args={[0.42, 0.42]} />
+          <meshBasicMaterial map={pTexture()} transparent />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+let pTex = null;
+function pTexture() {
+  if (pTex) return pTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 104px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('P', 64, 70);
+  pTex = new THREE.CanvasTexture(canvas);
+  pTex.colorSpace = THREE.SRGBColorSpace;
+  return pTex;
+}
+
 // ---------- weather ----------
 
 const RAIN_DROPS = 1400;
@@ -1040,13 +1121,13 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
   const packages = game.arrivedPackages();
   const waiting = game.customerWaiting();
   // look at the starting store; the rest of the lot is a scroll or a drag away
-  const target = useMemo(() => [STORE_START_W / 2 + 1, 0, LOT_D - 3.5], []);
+  const target = useMemo(() => [STORE_START_W / 2 + 2, 0, LOT_D - 1], []);
   const landKey = game.s.land.length;
 
   return (
     <Canvas
       shadows="percentage"
-      camera={{ position: [STORE_START_W / 2 + 1, 10.5, LOT_D + 9], fov: 45, near: 0.1, far: 200 }}
+      camera={{ position: [STORE_START_W / 2 + 2, 11.5, LOT_D + 12], fov: 45, near: 0.1, far: 200 }}
       onPointerMissed={() => { document.body.style.cursor = ''; }}
     >
       <color attach="background" args={[raining ? '#8c98a6' : '#cfe8f7']} />
@@ -1099,6 +1180,8 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       {game.rt.craters.map((k) => <Crater key={k.id} k={k} />)}
       {game.s.launcher && <Launcher onClick={() => onRival(null)} />}
       {game.rt.missiles.map((m) => <Missile key={m.id} m={m} />)}
+      <Parking count={game.s.parking} />
+      {game.rt.cars.map((car) => <Car key={car.id} car={car} />)}
       {game.rt.explosions.map((e) => <Explosion key={e.id} e={e} />)}
       {game.rt.rivalPeople.map((p) => (
         <Person key={p.id} who={p} shirt={p.shirt} skin="#e0ac69" carrying={null} />
