@@ -20,6 +20,12 @@
 
 ## Later (asked for, not started)
 
+- Remove the prison and the rockets (prison.js, PrisonPanel.jsx, the launch pad, the scene parts,
+  texts, tests, the README section; old saves keep `prison`/`spacePad` fields, so drop them on load).
+- advanceTime() freezes the game for a long time on big skips. It runs every tick synchronously on
+  the main thread (0.5 game minute per step, the full simulation each step). Reread that code; ideas:
+  run it in chunks with a progress note (setTimeout / requestAnimationFrame between chunks), bigger
+  steps or a lighter simulation while skipping, and no React updates until it is done.
 - Fix: cash registers cannot be placed in some spots where they should fit. (The check wants the
   cell in front free for the queue, inside the store and reachable; one of those rules is probably
   too strict, for example next to a wall or with other rotations.)
