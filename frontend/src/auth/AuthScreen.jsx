@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api.js';
-import { useI18n } from '../i18n.jsx';
+import { LangToggle, useI18n } from '../i18n.jsx';
 import { checkPassword, isPasswordValid } from './passwordPolicy.js';
 
 /** The invite token from a link like https://host/?invite=TOKEN, if any. */
@@ -29,6 +29,7 @@ export default function AuthScreen({ onLoggedIn }) {
   const [repeat, setRepeat] = useState('');
   const [totp, setTotp] = useState('');
   const [needTotp, setNeedTotp] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -62,7 +63,7 @@ export default function AuthScreen({ onLoggedIn }) {
     try {
       const user = registering
         ? await api.register(username.trim(), password, invite)
-        : await api.login(username.trim(), password, needTotp ? totp : undefined);
+        : await api.login(username.trim(), password, needTotp ? totp : undefined, remember);
       if (invite) dropInviteFromUrl();
       onLoggedIn(user);
     } catch (err) {
@@ -130,12 +131,20 @@ export default function AuthScreen({ onLoggedIn }) {
           </label>
         )}
 
+        {!registering && (
+          <label className="remember">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            {t('auth.rememberMe')}
+          </label>
+        )}
+
         {error && <div className="error-box">{errText(error)}</div>}
 
         <button className="btn wide" type="submit" disabled={!canSubmit}>
           {registering ? t('auth.submitRegister') : t('auth.submitLogin')}
         </button>
       </form>
+      <div className="auth-lang"><LangToggle /></div>
     </div>
   );
 }

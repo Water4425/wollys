@@ -202,7 +202,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
       {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} />}
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}
       {panel?.kind === 'help' && <Help onClose={closePanel} />}
-      {panel?.kind === 'admin' && user.admin && <AdminPanel onClose={closePanel} />}
+      {panel?.kind === 'admin' && user.admin && <AdminPanel user={user} onClose={closePanel} />}
       {s.summary && !s.gameOver && <DaySummary summary={s.summary} onNext={nextDay} hasGuard={game.hasGuard()} />}
       {s.gameOver && <GameOver cash={s.cash} onRestart={onNewGame} />}
     </div>

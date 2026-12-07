@@ -39,7 +39,11 @@ public class User {
     @Column(nullable = false)
     private Instant createdAt;
 
-    /** Lower-cased username of the one account that manages invites and users. */
+    /** Extra administrators (made with `run.sh --adduser ... --administrator=true`). */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean admin;
+
+    /** Lower-cased username of the built-in account that manages invites and users. */
     public static final String ADMIN_KEY = "administrator";
     public static final String ADMIN_NAME = "Administrator";
 
@@ -50,6 +54,11 @@ public class User {
         this.usernameKey = username.toLowerCase(java.util.Locale.ROOT);
         this.passwordHash = passwordHash;
         this.createdAt = Instant.now();
+    }
+
+    public User(String username, String passwordHash, boolean admin) {
+        this(username, passwordHash);
+        this.admin = admin;
     }
 
     public Long getId() { return id; }
@@ -63,5 +72,7 @@ public class User {
     public Long getTotpLastStep() { return totpLastStep; }
     public void setTotpLastStep(Long totpLastStep) { this.totpLastStep = totpLastStep; }
     public Instant getCreatedAt() { return createdAt; }
-    public boolean isAdmin() { return ADMIN_KEY.equals(usernameKey); }
+    /** The built-in Administrator always is one; other accounts only when created as administrator. */
+    public boolean isAdmin() { return admin || isBuiltInAdmin(); }
+    public boolean isBuiltInAdmin() { return ADMIN_KEY.equals(usernameKey); }
 }

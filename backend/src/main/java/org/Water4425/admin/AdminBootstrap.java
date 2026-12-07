@@ -23,6 +23,7 @@ public class AdminBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (args.containsOption(AddUserCommand.OPTION)) return; // a one-off command, not the server
         String generated = auth.ensureAdmin(props.adminPassword());
         if (generated != null) {
             log.warn("""

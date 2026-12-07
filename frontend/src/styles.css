@@ -291,3 +291,9 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .progress em { position: relative; display: block; text-align: center; font-size: 0.75em; font-style: normal; line-height: 16px; color: #4a3a33; }
 .banner.event { background: #fff4d6; border-color: #f0c96a; }
 .shop-item.on-sale { border-color: #7cc49a; }
+
+/* login page: remember me and a small language picker */
+.auth-plain .remember { display: flex; align-items: center; gap: 0.5em; margin: 0.2em 0 0.6em; font-size: 0.9em; cursor: pointer; }
+.auth-plain .remember input { width: auto; margin: 0; }
+.auth-lang { position: fixed; top: 0.8em; right: 0.8em; }
+.auth-lang .lang-select { border: 1px solid #ccc; border-radius: 6px; background: #fff; }

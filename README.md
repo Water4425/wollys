@@ -31,6 +31,7 @@ The game is in English, Dutch and Russian (picker in the top bar).
 ./run.sh --no-build   # start again without rebuilding
 ./run.sh dev          # backend + Vite dev server with hot reload on http://localhost:5173
 ./run.sh test         # run all tests
+./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true
 ```
 
 The script checks for Java 25, Maven and Node.js, installs the frontend packages the first
@@ -125,9 +126,25 @@ There is no open sign-up. One account, **Administrator**, manages who gets in.
 Only a SHA-256 hash of each invite token is stored in the database. The person who opens the link
 sees a registration form; everyone else sees only the login form.
 
+**Adding accounts from the command line.** Without an invite, and also while the server runs:
+
+```sh
+./run.sh --adduser --username=john --password='Cool-password-1'                       # a player
+./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true  # an administrator
+```
+
+The password must meet the same rules as everywhere else. Administrators made this way can do
+everything the Administrator can, and they can be deleted (by another administrator).
+
+**Remember me.** Ticking *Remember me* on the login page keeps you logged in for 30 days, also
+across server restarts (a separate `WOLLYREMEMBER` cookie whose token is stored hashed in the
+database). Without it, a login lasts until the browser closes or 12 idle hours. Logging out or
+deleting the user ends it.
+
 **Managing users.** The same window lists every user with their creation date and last save.
 **Delete** removes the account and its saved store; if that person is logged in, they are logged
-out at their next request. The Administrator account itself cannot be deleted.
+out at their next request. The built-in Administrator account cannot be deleted, and nobody can
+delete their own account.
 
 ## Turning on two-factor login (TOTP) later
 

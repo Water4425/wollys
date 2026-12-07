@@ -1,6 +1,7 @@
 package org.Water4425.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Map;
 import org.Water4425.auth.AuthDtos.LoginRequest;
@@ -24,11 +25,13 @@ public class AuthController {
     private final AuthService auth;
     private final WollyProperties props;
     private final InviteService invites;
+    private final RememberMeService rememberMe;
 
-    public AuthController(AuthService auth, WollyProperties props, InviteService invites) {
+    public AuthController(AuthService auth, WollyProperties props, InviteService invites, RememberMeService rememberMe) {
         this.auth = auth;
         this.props = props;
         this.invites = invites;
+        this.rememberMe = rememberMe;
     }
 
     @GetMapping("/policy")
@@ -44,16 +47,18 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public UserView login(@RequestBody LoginRequest req, HttpServletRequest http) {
+    public UserView login(@RequestBody LoginRequest req, HttpServletRequest http, HttpServletResponse response) {
         User user = auth.login(req.username(), req.password(), req.totpCode(), http.getRemoteAddr());
         startSession(http, user);
+        if (Boolean.TRUE.equals(req.rememberMe())) rememberMe.remember(user.getId(), response);
         return UserView.of(user);
     }
 
     @PostMapping("/logout")
-    public Map<String, Boolean> logout(HttpServletRequest http) {
+    public Map<String, Boolean> logout(HttpServletRequest http, HttpServletResponse response) {
         HttpSession session = http.getSession(false);
         if (session != null) session.invalidate();
+        rememberMe.forget(http, response);
         return Map.of("ok", true);
     }
 

@@ -44,13 +44,7 @@ public class AuthService {
         if (inviteToken == null || inviteToken.isBlank()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "INVITE_INVALID");
         }
-        if (username == null || !USERNAME.matcher(username).matches()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_USERNAME");
-        }
-        List<String> problems = PasswordPolicy.violations(password);
-        if (!problems.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", problems);
-        }
+        checkNewAccount(username, password);
         if (!invites.claim(inviteToken, username)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "INVITE_INVALID");
         }
@@ -58,6 +52,26 @@ public class AuthService {
             throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN"); // rolls back the claim
         }
         return users.save(new User(username, encoder.encode(password)));
+    }
+
+    /** Creates an account directly, without an invite (used by the `--adduser` command line). */
+    @Transactional
+    public User createUser(String username, String password, boolean admin) {
+        checkNewAccount(username, password);
+        if (users.existsByUsernameKey(username.toLowerCase(Locale.ROOT))) {
+            throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN");
+        }
+        return users.save(new User(username, encoder.encode(password), admin));
+    }
+
+    private static void checkNewAccount(String username, String password) {
+        if (username == null || !USERNAME.matcher(username).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_USERNAME");
+        }
+        List<String> problems = PasswordPolicy.violations(password);
+        if (!problems.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", problems);
+        }
     }
 
     /**

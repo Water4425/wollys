@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import jakarta.servlet.http.HttpServletRequest;
+import org.Water4425.auth.AuthInterceptor;
+import org.Water4425.auth.RememberMeService;
 import org.Water4425.auth.User;
 import org.Water4425.auth.UserRepository;
 import org.Water4425.common.ApiException;
@@ -19,23 +22,26 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Only the Administrator gets here: AuthInterceptor checks that for every /api/admin/ request. */
+/** Only administrators get here: AuthInterceptor checks that for every /api/admin/ request. */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
     private final InviteService invites;
     private final UserRepository users;
     private final GameSaveRepository saves;
+    private final RememberMeService rememberMe;
 
-    public AdminController(InviteService invites, UserRepository users, GameSaveRepository saves) {
+    public AdminController(InviteService invites, UserRepository users, GameSaveRepository saves, RememberMeService rememberMe) {
         this.invites = invites;
         this.users = users;
         this.saves = saves;
+        this.rememberMe = rememberMe;
     }
 
     public record InviteView(long id, Instant createdAt, Instant expiresAt, Instant usedAt, String usedBy) {}
 
-    public record UserRow(long id, String username, boolean admin, Instant createdAt, Instant lastSaved) {}
+    /** builtIn: the Administrator account, which cannot be deleted. */
+    public record UserRow(long id, String username, boolean admin, boolean builtIn, Instant createdAt, Instant lastSaved) {}
 
     @PostMapping("/invites")
     public InviteService.Created createInvite() {
@@ -61,17 +67,22 @@ public class AdminController {
                 .collect(Collectors.toMap(GameSave::getUserId, GameSave::getUpdatedAt, (a, b) -> a));
         return users.findAll().stream()
                 .sorted(java.util.Comparator.comparing(User::getCreatedAt))
-                .map(u -> new UserRow(u.getId(), u.getUsername(), u.isAdmin(), u.getCreatedAt(), lastSaved.get(u.getId())))
+                .map(u -> new UserRow(u.getId(), u.getUsername(), u.isAdmin(), u.isBuiltInAdmin(), u.getCreatedAt(),
+                        lastSaved.get(u.getId())))
                 .toList();
     }
 
     /** Deletes the account and its save. Its open sessions stop working at their next request. */
     @Transactional
     @DeleteMapping("/users/{id}")
-    public Map<String, Object> deleteUser(@PathVariable long id) {
+    public Map<String, Object> deleteUser(@PathVariable long id, HttpServletRequest http) {
         User user = users.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND"));
-        if (user.isAdmin()) throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_ADMIN");
+        if (user.isBuiltInAdmin()) throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_ADMIN");
+        if (user.getId().equals(AuthInterceptor.currentUserId(http))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_SELF");
+        }
         saves.findById(id).ifPresent(saves::delete);
+        rememberMe.forgetUser(id);
         users.delete(user);
         return Map.of("ok", true);
     }

@@ -5,7 +5,7 @@ public final class AuthDtos {
 
     public record RegisterRequest(String username, String password, String invite) {}
 
-    public record LoginRequest(String username, String password, String totpCode) {}
+    public record LoginRequest(String username, String password, String totpCode, Boolean rememberMe) {}
 
     public record UserView(long id, String username, boolean totpEnabled, boolean admin) {
         static UserView of(User u) {

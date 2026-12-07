@@ -35,7 +35,8 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
 export const api = {
   policy: () => request('GET', '/api/auth/policy'),
   me: () => request('GET', '/api/auth/me'),
-  login: (username, password, totpCode) => request('POST', '/api/auth/login', { username, password, totpCode }),
+  login: (username, password, totpCode, rememberMe) =>
+    request('POST', '/api/auth/login', { username, password, totpCode, rememberMe }),
   register: (username, password, invite) => request('POST', '/api/auth/register', { username, password, invite }),
   checkInvite: (token) => request('GET', `/api/auth/invite/${encodeURIComponent(token)}`),
   logout: () => request('POST', '/api/auth/logout', {}),

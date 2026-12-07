@@ -5,10 +5,15 @@
 #   ./run.sh --no-build   start the jar that was built last time
 #   ./run.sh dev          backend on :8080 plus the Vite dev server with hot reload on http://localhost:5173
 #   ./run.sh test         run the frontend and backend tests
+#   ./run.sh --adduser --username=NAME --password=PASSWORD [--administrator=true]
+#                         create an account without an invite (works while the server runs)
 #
 # Environment:
 #   WOLLY_DATA_DIR   where the H2 database is kept (default: ~/.wolly-store)
 #   SERVER_PORT      port for the backend (default: 8080; dev mode expects 8080)
+
+# started as `sh run.sh`: run again with bash, which this script needs
+if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,6 +83,15 @@ dev() {
   (cd "$FRONTEND" && npm run dev)
 }
 
+add_user() {
+  if [[ ! -f "$JAR" ]]; then
+    check_all
+    build
+  fi
+  # same database as the server; no web server is started
+  java -jar "$JAR" "$@"
+}
+
 run_tests() {
   npm_deps
   say "Frontend tests"
@@ -92,6 +106,7 @@ case "${1:-}" in
   --no-build)  check_java; start ;;
   dev)         check_all; dev ;;
   test)        check_all; run_tests ;;
-  -h|--help)   sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  --adduser)   check_java; add_user "$@" ;;
+  -h|--help)   sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
   *)           die "Unknown option '$1'. Try ./run.sh --help" ;;
 esac

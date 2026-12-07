@@ -14,6 +14,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.servlet.http.Cookie;
+import org.Water4425.admin.AddUserCommand;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -32,6 +35,9 @@ class AuthApiTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    AddUserCommand addUser;
 
     private MockHttpSession login(String name, String password) throws Exception {
         MvcResult r = mvc.perform(post("/api/auth/login").header("X-Wolly", "1").contentType(MediaType.APPLICATION_JSON)
@@ -175,5 +181,58 @@ class AuthApiTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FEATURE_DISABLED"));
         mvc.perform(get("/api/auth/policy")).andExpect(jsonPath("$.totpAvailable").value(false));
+    }
+
+    @Test
+    void rememberMeKeepsYouLoggedInWithoutTheSession() throws Exception {
+        register("lotte");
+        MvcResult r = mvc.perform(post("/api/auth/login").header("X-Wolly", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"lotte\",\"password\":\"" + PASSWORD + "\",\"rememberMe\":true}"))
+                .andExpect(status().isOk()).andReturn();
+        Cookie remember = r.getResponse().getCookie("WOLLYREMEMBER");
+        assertThat(remember).isNotNull();
+        assertThat(remember.getMaxAge()).isEqualTo(30 * 24 * 3600);
+        assertThat(remember.isHttpOnly()).isTrue();
+
+        // a fresh browser session (or a restarted server) with only the cookie
+        mvc.perform(get("/api/auth/me").cookie(remember)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("lotte"));
+        mvc.perform(get("/api/game/save").cookie(remember)).andExpect(status().is2xxSuccessful());
+
+        // logging out forgets it
+        mvc.perform(post("/api/auth/logout").cookie(remember).header("X-Wolly", "1")).andExpect(status().isOk());
+        mvc.perform(get("/api/auth/me").cookie(remember)).andExpect(status().isUnauthorized());
+
+        // without remember me there is no such cookie
+        MvcResult plain = mvc.perform(post("/api/auth/login").header("X-Wolly", "1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"lotte\",\"password\":\"" + PASSWORD + "\"}")).andReturn();
+        assertThat(plain.getResponse().getCookie("WOLLYREMEMBER")).isNull();
+    }
+
+    @Test
+    void addUserCommandCreatesAccountsAndAdministrators() throws Exception {
+        assertThat(addUser.execute(new DefaultApplicationArguments(
+                "--adduser", "--username=john", "--password=coolpassword123", "--administrator=true"))).isEqualTo(1);
+        assertThat(addUser.execute(new DefaultApplicationArguments(
+                "--adduser", "--username=john", "--password=Cool-password-123", "--administrator=true"))).isZero();
+        assertThat(addUser.execute(new DefaultApplicationArguments(
+                "--adduser", "--username=John", "--password=Cool-password-123"))).isEqualTo(1); // taken
+        assertThat(addUser.execute(new DefaultApplicationArguments(
+                "--adduser", "--username=mila", "--password=Cool-password-123"))).isZero();
+
+        MockHttpSession john = login("john", "Cool-password-123");
+        mvc.perform(get("/api/auth/me").session(john)).andExpect(jsonPath("$.admin").value(true));
+        mvc.perform(get("/api/admin/users").session(john)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.username == 'Administrator')].builtIn").value(true));
+        MockHttpSession mila = login("mila", "Cool-password-123");
+        mvc.perform(get("/api/admin/users").session(mila)).andExpect(status().isForbidden());
+
+        // an extra administrator can be deleted by another administrator, but nobody deletes themselves
+        long johnId = ((Number) JsonPath.read(mvc.perform(get("/api/auth/me").session(john)).andReturn()
+                .getResponse().getContentAsString(), "$.id")).longValue();
+        mvc.perform(delete("/api/admin/users/" + johnId).session(john).header("X-Wolly", "1"))
+                .andExpect(jsonPath("$.error").value("CANNOT_DELETE_SELF"));
+        mvc.perform(delete("/api/admin/users/" + johnId).session(admin()).header("X-Wolly", "1"))
+                .andExpect(status().isOk());
     }
 }

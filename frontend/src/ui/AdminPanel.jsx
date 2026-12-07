@@ -112,7 +112,7 @@ function Invites() {
   );
 }
 
-function Users() {
+function Users({ me }) {
   const { t } = useI18n();
   const when = useDateTime();
   const [users, setUsers] = useState(null);
@@ -148,7 +148,7 @@ function Users() {
                 <td>{when(u.createdAt)}</td>
                 <td>{when(u.lastSaved)}</td>
                 <td className="num">
-                  {!u.admin && (confirm === u.id ? (
+                  {!u.builtIn && u.id !== me?.id && (confirm === u.id ? (
                     <span className="row end">
                       <span className="small-text">{t('admin.confirmDelete', { name: u.username })}</span>
                       <button className="btn danger small" onClick={() => remove(u.id)}>{t('admin.delete')}</button>
@@ -167,12 +167,12 @@ function Users() {
   );
 }
 
-export default function AdminPanel({ onClose }) {
+export default function AdminPanel({ user, onClose }) {
   const { t } = useI18n();
   return (
     <Modal title={`🛠️ ${t('admin.title')}`} onClose={onClose} className="computer admin">
       <Invites />
-      <Users />
+      <Users me={user} />
     </Modal>
   );
 }

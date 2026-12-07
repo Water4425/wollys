@@ -24,15 +24,22 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
     private final UserRepository users;
+    private final RememberMeService rememberMe;
 
-    public AuthInterceptor(UserRepository users) {
+    public AuthInterceptor(UserRepository users, RememberMeService rememberMe) {
         this.users = users;
+        this.rememberMe = rememberMe;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (!SAFE_METHODS.contains(request.getMethod()) && !"1".equals(request.getHeader("X-Wolly"))) {
             throw new ApiException(HttpStatus.FORBIDDEN, "CSRF_HEADER_MISSING");
+        }
+        if (currentUserId(request) == null) {
+            // no session (expired, or the server restarted): a remember-me cookie starts a new one
+            Long remembered = rememberMe.resume(request);
+            if (remembered != null) request.getSession(true).setAttribute(SESSION_USER_ID, remembered);
         }
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if (path.startsWith("/api/auth/")) return true;
@@ -42,6 +49,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (user == null) {
             HttpSession session = request.getSession(false);
             if (session != null) session.invalidate();
+            rememberMe.forget(request, response);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "NOT_LOGGED_IN");
         }
         if (path.startsWith("/api/admin/") && !user.isAdmin()) {
