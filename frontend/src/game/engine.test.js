@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, isHomePlot } from './engine.js';
 import {
-  DAY_END, DELIVERY_MINUTES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0,
+  DAY_END, DELIVERY_MINUTES, BEAR_COLORS, ICBM, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
 } from './catalog.js';
 
 function seeded(seed = 1) {
@@ -35,22 +35,22 @@ test('placement respects bounds, reserved cells and reachability', () => {
   const L = g.layout;
   assert.equal(g.canPlace('shelf_small', L.door.x, L.door.z, 0), false, 'door is reserved');
   assert.equal(g.canPlace('shelf_large', g.s.width - 1, 0, 0), false, 'out of bounds');
-  assert.ok(g.place('shelf_small', 5, 5, 0));
-  assert.equal(g.place('shelf_small', 6, 5, 0), null, 'no more shelves in stock');
+  assert.ok(g.place('shelf_small', 5, 11, 0));
+  assert.equal(g.place('shelf_small', 6, 11, 0), null, 'no more shelves in stock');
   g.s.inventory.furniture.shelf_small = 2;
   g.s.inventory.furniture.shelf_large = 1;
   // boxing a corner shelf in so nobody can reach it is not allowed
-  assert.ok(g.place('shelf_small', 7, 4, 0));
-  assert.ok(g.place('shelf_small', 6, 4, 0));
-  assert.equal(g.canPlace('shelf_large', 6, 5, 0), false, 'would wall in the corner shelf');
-  assert.ok(g.canPlace('shelf_large', 6, 7, 0));
+  assert.ok(g.place('shelf_small', 7, 10, 0));
+  assert.ok(g.place('shelf_small', 6, 10, 0));
+  assert.equal(g.canPlace('shelf_large', 6, 11, 0), false, 'would wall in the corner shelf');
+  assert.ok(g.canPlace('shelf_large', 6, 13, 0));
 });
 
 test('customers buy bears at fair prices and pay at a staffed register', () => {
   const g = new Game(null, { random: seeded(7) });
   g.s.cash = 5000;
   g.s.reputation = 80;
-  g.place('shelf_small', 5, 6, 0);
+  g.place('shelf_small', 5, 12, 0);
   const f = g.s.furniture[0];
   g.s.inventory.bears.white = 40;
   g.s.inventory.bears.pink = 40;
@@ -67,7 +67,7 @@ test('customers buy bears at fair prices and pay at a staffed register', () => {
 
 test('nobody buys at absurd prices', () => {
   const g = new Game(null, { random: seeded(3) });
-  g.place('shelf_small', 5, 6, 0);
+  g.place('shelf_small', 5, 12, 0);
   const f = g.s.furniture[0];
   g.s.inventory.bears.white = 4;
   g.fillShelf(f.id, 'white');
@@ -80,7 +80,7 @@ test('nobody buys at absurd prices', () => {
 test('without a cashier the player has to serve customers', () => {
   const g = new Game(null, { random: seeded(11) });
   g.s.reputation = 100;
-  g.place('shelf_small', 5, 6, 0);
+  g.place('shelf_small', 5, 12, 0);
   const f = g.s.furniture[0];
   g.s.inventory.bears.white = 4;
   g.fillShelf(f.id, 'white');
@@ -113,26 +113,47 @@ test('the day ends at closing time and weekly costs are charged on day 7', () =>
 
 test('land: buy plots next to the store, the floor grows and save/load round-trips', () => {
   const g = new Game(null, { random: seeded() });
-  g.s.cash = 10000;
-  assert.equal(g.plotStatus(4, 3), 'buyable', 'right of the store');
-  assert.equal(g.plotStatus(0, 0), 'home');
-  assert.equal(g.plotStatus(7, 0), 'far', 'does not touch the store');
-  assert.equal(g.buyLand(7, 0), false);
-  assert.equal(g.canPlace('shelf_small', 8, 8, 0), false, 'not our land yet');
+  g.s.cash = 100000;
+  const front = LOT_D / 2 - 1; // the plot row along the street
+  assert.equal(g.plotStatus(4, front), 'buyable', 'right of the store');
+  assert.equal(g.plotStatus(0, STORE_Z0 / 2 - 1), 'home');
+  assert.equal(g.canPlace('shelf_small', 8, LOT_D - 2, 0), false, 'not our land yet');
   const price = g.landPrice();
-  assert.ok(g.buyLand(4, 4));
-  assert.equal(g.s.cash, 10000 - price);
+  assert.deepEqual(g.landOffer(4, front), { plots: [{ px: 4, pz: front }], cost: price });
+  assert.ok(g.buyLand(4, front));
+  assert.equal(g.s.cash, 100000 - price);
   assert.equal(g.landPrice(), price + LAND.step, 'each plot costs a bit more');
-  assert.ok(g.canPlace('shelf_small', 8, 8, 0));
-  // now the plot behind it touches the store too: an L-shaped store
-  assert.ok(g.buyLand(4, 3));
-  assert.ok(g.buyLand(4, 2));
-  assert.equal(g.plotStatus(5, 1), 'far');
-  assert.ok(g.canPlace('shelf_small', 9, 4, 0), 'reachable around the corner');
+  assert.ok(g.canPlace('shelf_small', 8, LOT_D - 2, 0));
   assert.ok(g.weeklyCosts().rent > new Game(null).weeklyCosts().rent);
   const copy = new Game(JSON.parse(g.serialize()));
   assert.equal(copy.s.land.length, g.s.land.length);
   assert.equal(copy.s.cash, g.s.cash);
+});
+
+test('land far from the store comes with the plots that connect it', () => {
+  const g = new Game(null, { random: seeded() });
+  g.s.cash = 100000;
+  const offer = g.landOffer(8, LOT_D / 2 - 1); // three plots right of the bought one
+  assert.equal(offer.plots.length, 5, 'the plot and the four between it and the store');
+  const before = g.s.land.length;
+  assert.ok(g.buyLand(8, LOT_D / 2 - 1));
+  assert.equal(g.s.land.length, before + 5);
+  assert.ok(g.canPlace('shelf_small', 16, LOT_D - 2, 0), 'reachable from the door');
+  // the corner behind the home is reached around it, never through it
+  const back = g.landOffer(0, 0);
+  assert.ok(back && back.plots.every((p) => g.plotStatus(p.px, p.pz) === 'buyable'));
+  g.s.cash = 0;
+  assert.equal(g.buyLand(0, 0), false, 'not enough money');
+});
+
+test('saves from version 2 move back onto the bigger lot', () => {
+  const v2 = {
+    version: 2, cash: 50, land: [16, 17, 24, 25, 32, 33], // two plots wide from z = 4 on the 8-wide lot
+    furniture: [{ id: 1, type: 'plant', x: 1, z: 5, rot: 0, slots: [] }], litter: [],
+  };
+  const g = new Game(v2);
+  assert.equal(g.s.furniture[0].z, 5 + STORE_Z0 - 4);
+  assert.ok(g.ownsCell(0, STORE_Z0) && g.ownsCell(3, LOT_D - 1) && !g.ownsCell(4, LOT_D - 1));
 });
 
 test('the home plots are never for sale', () => {
@@ -143,8 +164,8 @@ test('the home plots are never for sale', () => {
 test('one price per colour, used by every shelf', () => {
   const g = new Game(null);
   g.s.inventory.furniture.shelf_small = 2;
-  const a = g.place('shelf_small', 5, 6, 0);
-  const b = g.place('shelf_small', 6, 7, 0);
+  const a = g.place('shelf_small', 5, 12, 0);
+  const b = g.place('shelf_small', 6, 13, 0);
   assert.equal(g.priceOf(a, 'pink'), BEAR_COLORS.pink.suggested);
   assert.ok(g.setPrice('pink', 19.5));
   assert.equal(g.priceOf(a, 'pink'), 19.5);
@@ -172,7 +193,7 @@ test('saves from before land are moved onto the lot', () => {
   assert.equal(g.s.furniture[0].z, 2 + STORE_Z0, 'moved with the store');
   assert.equal(g.s.litter[0].z, 1.5 + STORE_Z0);
   assert.equal(g.plotsBought(), 3, 'two extra columns = three plots');
-  assert.ok(g.ownsCell(9, 9) && !g.ownsCell(10, 9));
+  assert.ok(g.ownsCell(9, LOT_D - 1) && !g.ownsCell(10, LOT_D - 1));
   assert.equal(g.priceOf('white'), 22, 'the shelf price became the colour price');
   assert.deepEqual(g.s.goalsDone, ['land1']);
   assert.equal(g.s.expansions, undefined);
@@ -180,7 +201,7 @@ test('saves from before land are moved onto the lot', () => {
 
 test('stockers unpack deliveries and refill shelves', () => {
   const g = new Game(null, { random: seeded(2) });
-  g.place('shelf_small', 5, 6, 0);
+  g.place('shelf_small', 5, 12, 0);
   const f = g.s.furniture[0];
   g.setRestock(f.id, 'white');
   g.hire('stocker');
@@ -202,10 +223,10 @@ test('ordering while the store is closed says so instead of "not enough money"',
 test('customers walking to the queue get a new route when furniture is placed', () => {
   const g = new Game(null, { random: seeded() });
   const L = g.layout;
-  const c = { id: 1, x: 6.5, z: 5.5, state: 'queue', path: [{ x: 9, z: 9 }], carrying: 'white' };
+  const c = { id: 1, x: 6.5, z: 11.5, state: 'queue', path: [{ x: 9, z: 9 }], carrying: 'white' };
   g.rt.customers.push(c);
   g.rt.queue.push(c);
-  g.place('shelf_small', 5, 7, 0);
+  g.place('shelf_small', 5, 13, 0);
   const last = c.path[c.path.length - 1];
   assert.deepEqual(last, g.queueSpot(0));
   assert.ok(c.path.length > 1 && L.queueLane.some((q) => q.x + 0.5 === c.path.at(-2).x));
@@ -222,12 +243,12 @@ test('addMoney cheat changes cash and logs it', () => {
 
 test('moving furniture keeps its bears and checks the new spot', () => {
   const g = new Game(null, { random: seeded() });
-  const f = g.place('shelf_small', 5, 5, 0);
+  const f = g.place('shelf_small', 5, 11, 0);
   g.s.inventory.bears.white = 4;
   g.fillShelf(f.id, 'white');
   assert.equal(g.moveFurniture(f.id, g.layout.door.x, g.layout.door.z, 0), false);
-  assert.ok(g.moveFurniture(f.id, 6, 6, 1));
-  assert.deepEqual([f.x, f.z, f.rot], [6, 6, 1]);
+  assert.ok(g.moveFurniture(f.id, 6, 12, 1));
+  assert.deepEqual([f.x, f.z, f.rot], [6, 12, 1]);
   assert.equal(f.slots.filter(Boolean).length, 4);
 });
 
@@ -238,7 +259,7 @@ function theftDay(withGuard, seed, checkpoint = false) {
   g.theftChance = () => 1; // everybody steals
   g.hire('cashier');
   if (withGuard) g.hire('guard');
-  const f = g.place('shelf_small', 5, 6, 0);
+  const f = g.place('shelf_small', 5, 12, 0);
   if (checkpoint) {
     g.s.inventory.furniture.checkpoint = 1;
     assert.ok(g.place('checkpoint', g.layout.door.x + 1, g.layout.door.z, 0), 'a gate next to the door');
@@ -355,7 +376,7 @@ test('special orders that are not delivered in time cost reputation', () => {
 
 test('litter keeps customers away until it is cleaned, and a cleaner cleans it', () => {
   const g = new Game(null, { random: seeded(5) });
-  for (let i = 0; i < 5; i++) g.s.litter.push({ id: 900 + i, x: 4.5, z: 6.5 });
+  for (let i = 0; i < 5; i++) g.s.litter.push({ id: 900 + i, x: 4.5, z: 12.5 });
   assert.ok(g.litterPenalty() > 0);
   assert.ok(g.cleanLitter(900));
   assert.equal(g.s.litter.length, 4);
@@ -366,7 +387,7 @@ test('litter keeps customers away until it is cleaned, and a cleaner cleans it',
 
 test('customers sometimes drop litter on the way out', () => {
   const g = new Game(null, { random: seeded(8) });
-  for (let i = 0; i < 300; i++) g.leave({ x: 4.5, z: 6.5, state: 'enter', path: [] });
+  for (let i = 0; i < 300; i++) g.leave({ x: 4.5, z: 12.5, state: 'enter', path: [] });
   assert.ok(g.s.litter.length > 0 && g.s.litter.length <= 300 * 0.2);
 });
 
@@ -415,4 +436,126 @@ test('a checkpoint without a guard only scares some shoplifters into dropping th
   assert.equal(st.caught, 0, 'nobody to catch them');
   assert.ok(st.stolen > 0);
   assert.ok(g.events.some((e) => e.key === 'toast.alarmDrop') || st.stolen > 0);
+});
+
+test('a basket stand only goes near the entrance', () => {
+  const g = new Game(null);
+  g.s.inventory.furniture.baskets = 1;
+  const L = g.layout;
+  assert.equal(g.canPlace('baskets', 7, L.door.z - 5, 0), false, 'far from the door');
+  assert.ok(g.place('baskets', L.door.x + 1, L.door.z - 1, 0));
+});
+
+function basketDay(withBaskets, seed) {
+  const g = new Game(null, { random: seeded(seed) });
+  g.s.cash = 5000;
+  g.s.reputation = 90;
+  g.theftChance = () => 0;
+  g.hire('cashier');
+  g.s.inventory.furniture.shelf_large = 2;
+  const shelves = [g.place('shelf_large', 5, 11, 0), g.place('shelf_large', 5, 13, 0)];
+  if (withBaskets) {
+    g.s.inventory.furniture.baskets = 1;
+    assert.ok(g.place('baskets', g.layout.door.x + 1, g.layout.door.z - 1, 0));
+  }
+  g.s.inventory.bears.white = 400;
+  g.s.inventory.bears.pink = 400;
+  const seen = { basket: 0, most: 0 };
+  for (let m = 0; m < 6 * 60 * 2; m++) {
+    if (m % 30 === 0) for (const f of shelves) { g.fillShelf(f.id, 'white'); g.fillShelf(f.id, 'pink'); }
+    g.tick(0.25);
+    for (const c of g.rt.customers) {
+      if (c.basket) seen.basket++;
+      seen.most = Math.max(seen.most, c.items.length);
+    }
+  }
+  return { g, seen };
+}
+
+test('customers with a basket buy up to five bears and pay for all of them', () => {
+  const { g, seen } = basketDay(true, 6);
+  assert.ok(seen.basket > 0, 'somebody took a basket');
+  assert.ok(seen.most > 1 && seen.most <= 5, `most in one basket: ${seen.most}`);
+  const st = g.s.dayStats;
+  // every sale is paid: revenue matches the bears sold at their prices
+  assert.ok(st.revenue >= st.sales * Math.min(BEAR_COLORS.white.suggested, BEAR_COLORS.pink.suggested) - 0.01);
+  const without = basketDay(false, 6);
+  assert.equal(without.seen.basket, 0);
+  assert.equal(without.seen.most, 1, 'one bear each without a basket');
+  assert.ok(st.sales > without.g.s.dayStats.sales, `${st.sales} vs ${without.g.s.dayStats.sales}`);
+});
+
+test('a security gate can stand right in the doorway and people walk through it', () => {
+  const g = new Game(null);
+  g.s.inventory.furniture.checkpoint = 2;
+  g.s.inventory.furniture.shelf_small = 1;
+  const L = g.layout;
+  assert.ok(g.place('checkpoint', L.door.x, L.door.z, 0), 'in the doorway');
+  assert.equal(g.canPlace('checkpoint', L.door.x, L.door.z, 0), false, 'not twice on one cell');
+  assert.equal(g.canPlace('shelf_small', L.door.x, L.door.z, 0), false, 'a shelf may not block the door');
+  assert.ok(g.findPath(L.door, (x, z) => x === L.checkout.x && z === L.checkout.z), 'the door still leads in');
+});
+
+function withRival(seed = 1) {
+  const g = new Game(null, { random: seeded(seed) });
+  g.s.day = RIVALS.firstDay;
+  g.random = () => 0; // the rival comes for sure (and takes the first site)
+  g.rivalsMorning();
+  g.random = seeded(seed);
+  return g;
+}
+
+test('a rival builds a store on free land, which you can no longer buy', () => {
+  const g = withRival();
+  assert.equal(g.s.rivals.length, 1);
+  const r = g.s.rivals[0];
+  assert.equal(r.status, 'building');
+  assert.equal(r.plots.length, 2);
+  for (const id of r.plots) assert.equal(g.plotStatus(id % 12, Math.floor(id / 12)), 'rival');
+  assert.equal(g.buyLand(r.plots[0] % 12, Math.floor(r.plots[0] / 12)), false);
+  assert.equal(g.rt.rivalPeople.length, 1, 'the owner walks over');
+  runMinutes(g, RIVALS.buildHours * 60 + 5);
+  assert.equal(r.status, 'open');
+  const owner = g.rt.rivalPeople[0];
+  assert.ok(r.plots.includes(Math.floor(owner.z / 2) * 12 + Math.floor(owner.x / 2)), 'the owner is at their store');
+  // the rival survives saving
+  const copy = new Game(JSON.parse(g.serialize()));
+  assert.equal(copy.s.rivals[0].name, r.name);
+  assert.equal(copy.rt.rivalPeople.length, 1);
+});
+
+test('an open rival takes some of your customers', () => {
+  const g = withRival();
+  g.s.rivals[0].status = 'open';
+  assert.ok(g.rivalShare() >= RIVALS.share - 1e-9);
+  g.s.reputation = 100;
+  g.place('shelf_small', 5, 12, 0);
+  g.s.inventory.bears.white = 4;
+  g.fillShelf(g.s.furniture[0].id, 'white');
+  let seen = false;
+  for (let i = 0; i < 4000 && !seen; i++) {
+    g.tick(0.25);
+    seen = g.rt.customers.some((c) => c.state === 'rival');
+  }
+  assert.ok(seen, 'a shopper walks to the rival');
+  assert.ok(g.s.dayStats.toRivals > 0);
+});
+
+test('the launcher: costs money, a missile flies and the rival store is gone', () => {
+  const g = withRival();
+  const r = g.s.rivals[0];
+  g.s.cash = 100000;
+  assert.equal(g.launchMissile(r.id), false, 'no launcher yet');
+  assert.ok(g.buyLauncher());
+  assert.equal(g.s.cash, 100000 - ICBM.launcherPrice);
+  assert.ok(g.launchMissile(r.id));
+  assert.equal(g.launchMissile(r.id), false, 'already on its way');
+  assert.equal(g.s.cash, 100000 - ICBM.launcherPrice - ICBM.launchCost);
+  runMinutes(g, ICBM.flightMinutes + 1);
+  assert.equal(g.s.rivals.length, 0);
+  assert.equal(g.rt.rivalPeople.length, 0);
+  assert.equal(g.rt.explosions.length, 1);
+  assert.equal(g.plotStatus(r.plots[0] % 12, Math.floor(r.plots[0] / 12)), 'buyable', 'the land is free again');
+  g.s.cash = 5;
+  assert.equal(g.launchMissile(99), false);
 });

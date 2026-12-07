@@ -1,0 +1,348 @@
+// Rival bear stores and the missile launcher.
+//
+// Rivals are computer players. From day RIVALS.firstDay a rival may turn up in the morning: their
+// owner walks in from the street over free land to two plots nobody owns, builds a store there and
+// opens it. Open rivals take a share of your customers (you see them walk over) and now and then buy
+// another plot next to their store. Land a rival owns cannot be bought.
+//
+// With a launcher (bought in the computer) a missile can be fired at a rival store: it flies over,
+// the store is gone and its land is free again. It costs money and some reputation.
+//
+// These methods are mixed into Game (see the end of engine.js); `this` is the Game.
+
+import { HOME_D, HOME_W, ICBM, LOT_D, LOT_W, PLOT, RIVALS, STORE_Z0 } from './catalog.js';
+
+const PLOTS_W = LOT_W / PLOT;
+const PLOTS_D = LOT_D / PLOT;
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const SIDEWALK_Z = LOT_D + 1.8; // where people walk along the street
+const GRID_D = LOT_D + 1; // the lot plus one row of sidewalk in front of it
+
+/** Where the launcher stands: on the grass left of the store, outside the lot. */
+export const LAUNCHER_POS = { x: -3, z: LOT_D - 4 };
+
+const isHome = (px, pz) => px * PLOT < HOME_W && pz * PLOT >= STORE_Z0 - HOME_D && pz * PLOT < STORE_Z0;
+const plotOfCell = (x, z) => Math.floor(z / PLOT) * PLOTS_W + Math.floor(x / PLOT);
+const cellsOfPlot = (id) => {
+  const px = id % PLOTS_W;
+  const pz = Math.floor(id / PLOTS_W);
+  const out = [];
+  for (let j = 0; j < PLOT; j++) for (let i = 0; i < PLOT; i++) out.push({ x: px * PLOT + i, z: pz * PLOT + j });
+  return out;
+};
+const center = (c) => ({ x: c.x + 0.5, z: c.z + 0.5 });
+
+/** Breadth-first search on a w × h grid (1 = blocked). Returns cells from start to the first goal. */
+function bfs(grid, w, h, start, isGoal) {
+  const s = start.z * w + start.x;
+  if (grid[s]) return null;
+  const prev = new Int32Array(w * h).fill(-2);
+  prev[s] = -1;
+  const q = [s];
+  for (let i = 0; i < q.length; i++) {
+    const cur = q[i];
+    const x = cur % w;
+    const z = (cur - x) / w;
+    if (isGoal(x, z)) {
+      const path = [];
+      for (let c = cur; c !== -1; c = prev[c]) path.push({ x: c % w, z: Math.floor(c / w) });
+      return path.reverse();
+    }
+    for (const [dx, dz] of DIRS) {
+      const nx = x + dx;
+      const nz = z + dz;
+      if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+      const n = nz * w + nx;
+      if (prev[n] !== -2 || grid[n]) continue;
+      prev[n] = cur;
+      q.push(n);
+    }
+  }
+  return null;
+}
+
+export const rivalMethods = {
+  /** The rival owning plot id, if any. */
+  rivalOfPlot(id) {
+    return this.s.rivals.find((r) => r.plots.includes(id)) ?? null;
+  },
+
+  rivalOfCell(x, z) {
+    if (x < 0 || z < 0 || x >= LOT_W || z >= LOT_D) return null;
+    return this.rivalOfPlot(plotOfCell(x, z));
+  },
+
+  /**
+   * Walking outside your store: the lot plus the sidewalk row. Your land, the home and rival
+   * stores are blocked, except the land of `ownId` (a rival walking onto their own land).
+   */
+  outdoorGrid(ownId = null) {
+    const g = new Uint8Array(LOT_W * GRID_D);
+    for (let z = 0; z < LOT_D; z++) {
+      for (let x = 0; x < LOT_W; x++) {
+        const px = Math.floor(x / PLOT);
+        const pz = Math.floor(z / PLOT);
+        const rival = this.rivalOfPlot(pz * PLOTS_W + px);
+        if (this.ownsCell(x, z) || isHome(px, pz) || (rival && rival.id !== ownId)) g[z * LOT_W + x] = 1;
+      }
+    }
+    return g;
+  },
+
+  /** A path from the street to a cell for which isGoal is true, as points to walk. */
+  outdoorPath(fromX, isGoal, ownId = null) {
+    const start = { x: Math.max(0, Math.min(LOT_W - 1, Math.floor(fromX))), z: LOT_D };
+    const path = bfs(this.outdoorGrid(ownId), LOT_W, GRID_D, start, isGoal);
+    if (!path) return null;
+    return [{ x: start.x + 0.5, z: SIDEWALK_Z }, ...path.map((c) => (c.z === LOT_D ? { x: c.x + 0.5, z: LOT_D + 0.6 } : center(c)))];
+  },
+
+  /** Free plots a rival could take: two side by side, reachable from the street. */
+  rivalSites() {
+    const free = (px, pz) => px >= 0 && pz >= 0 && px < PLOTS_W && pz < PLOTS_D
+      && this.plotStatus(px, pz) === 'buyable';
+    const touchesYou = (px, pz) => DIRS.some(([dx, dz]) => this.plotStatus(px + dx, pz + dz) === 'owned');
+    const sites = [];
+    for (let pz = 0; pz < PLOTS_D; pz++) {
+      for (let px = 0; px < PLOTS_W; px++) {
+        for (const [dx, dz] of [[1, 0], [0, 1]]) {
+          if (!free(px, pz) || !free(px + dx, pz + dz)) continue;
+          const plots = [pz * PLOTS_W + px, (pz + dz) * PLOTS_W + px + dx];
+          const near = touchesYou(px, pz) || touchesYou(px + dx, pz + dz);
+          sites.push({ plots, near, front: pz + dz === PLOTS_D - 1 });
+        }
+      }
+    }
+    // keep away from your store when there is room; the street side is the best spot
+    const away = sites.filter((s) => !s.near);
+    const pool = away.length ? away : sites;
+    const front = pool.filter((s) => s.front);
+    return front.length && this.random() < 0.6 ? front : pool;
+  },
+
+  /** The cell of a rival store that people walk in through, and the side it opens to. */
+  rivalDoor(r) {
+    const cells = r.plots.flatMap(cellsOfPlot).sort((a, b) => b.z - a.z || a.x - b.x);
+    const grid = this.outdoorGrid(r.id);
+    for (const c of cells) {
+      if (c.z === LOT_D - 1) return { x: c.x, z: c.z, dx: 0, dz: 1 }; // onto the sidewalk
+    }
+    for (const c of cells) {
+      for (const [dx, dz] of DIRS) {
+        const nx = c.x + dx;
+        const nz = c.z + dz;
+        if (nx < 0 || nz < 0 || nx >= LOT_W || nz >= LOT_D) continue;
+        if (!grid[nz * LOT_W + nx] && !r.plots.includes(plotOfCell(nx, nz))) return { x: c.x, z: c.z, dx, dz };
+      }
+    }
+    return { x: cells[0].x, z: cells[0].z, dx: 0, dz: 1 };
+  },
+
+  /** Every morning: maybe a new rival, and open rivals may buy more land. */
+  rivalsMorning() {
+    const s = this.s;
+    for (const r of s.rivals) {
+      if (r.status !== 'open' || this.random() >= RIVALS.growChance) continue;
+      const options = [];
+      for (const id of r.plots) {
+        const px = id % PLOTS_W;
+        const pz = Math.floor(id / PLOTS_W);
+        for (const [dx, dz] of DIRS) {
+          if (this.plotStatus(px + dx, pz + dz) !== 'buyable') continue;
+          const touchesYou = DIRS.some(([ex, ez]) => this.plotStatus(px + dx + ex, pz + dz + ez) === 'owned');
+          if (!touchesYou) options.push((pz + dz) * PLOTS_W + px + dx);
+        }
+      }
+      if (!options.length) continue;
+      r.plots = [...r.plots, options[Math.floor(this.random() * options.length)]];
+      r.door = this.rivalDoor(r);
+      this.notify('toast.rivalGrew', { name: r.name }, 'bad');
+    }
+    if (s.day < RIVALS.firstDay || s.rivals.length >= RIVALS.max || this.random() >= RIVALS.chancePerDay) return;
+    const sites = this.rivalSites();
+    // try a few sites; the owner must be able to walk there
+    for (let tries = 0; tries < 8 && sites.length; tries++) {
+      const site = sites.splice(Math.floor(this.random() * sites.length), 1)[0];
+      const id = s.nextRivalId++;
+      const used = new Set(s.rivals.map((r) => r.name));
+      const names = RIVALS.names.filter((n) => !used.has(n));
+      const r = {
+        id, name: names[Math.floor(this.random() * names.length)] ?? `Bears #${id}`,
+        color: RIVALS.colors[id % RIVALS.colors.length], plots: site.plots, status: 'building', progress: 0,
+      };
+      s.rivals.push(r);
+      r.door = this.rivalDoor(r);
+      if (!this.outdoorPath(r.door.x, (x, z) => x === r.door.x && z === r.door.z, r.id)) {
+        s.rivals.pop(); // walled in; try another spot
+        continue;
+      }
+      this.notify('toast.rivalComing', { name: r.name }, 'bad');
+      this.syncRivals();
+      this.changed();
+      return;
+    }
+  },
+
+  /** One owner per rival: walks in from the street, builds, then minds the store. */
+  syncRivals() {
+    this.rt.rivalPeople = (this.rt.rivalPeople ?? []).filter((p) => this.s.rivals.some((r) => r.id === p.rivalId));
+    for (const r of this.s.rivals) {
+      if (this.rt.rivalPeople.some((p) => p.rivalId === r.id)) continue;
+      const p = {
+        id: `r${r.id}`, rivalId: r.id, x: this.random() < 0.5 ? -4 : LOT_W + 4, z: SIDEWALK_Z,
+        heading: 0, path: [], timer: 0, shirt: r.color,
+      };
+      const inside = this.outdoorPath(r.door.x, (x, z) => x === r.door.x && z === r.door.z, r.id) ?? [];
+      p.path = [{ x: r.door.x + 0.5, z: SIDEWALK_Z }, ...inside.slice(1)];
+      this.rt.rivalPeople.push(p);
+    }
+  },
+
+  /** The chance a customer goes to a rival store instead of yours. */
+  rivalShare() {
+    let keep = 1;
+    for (const r of this.s.rivals) {
+      if (r.status === 'open') keep *= 1 - Math.min(RIVALS.maxShare, RIVALS.share + RIVALS.sharePerPlot * (r.plots.length - 2));
+    }
+    return 1 - keep;
+  },
+
+  /** A customer who shops at a rival: walks from the street into their store, looks around, leaves. */
+  spawnRivalShopper(c) {
+    const open = this.s.rivals.filter((r) => r.status === 'open');
+    const r = open[Math.floor(this.random() * open.length)];
+    const inside = this.outdoorPath(r.door.x, (x, z) => x === r.door.x && z === r.door.z, r.id);
+    if (!inside) return false;
+    Object.assign(c, {
+      state: 'rival', rivalId: r.id, thief: false, timer: 3 + this.random() * 5,
+      path: [{ x: r.door.x + 0.5, z: SIDEWALK_Z }, ...inside.slice(1)],
+    });
+    this.rt.customers.push(c);
+    this.s.dayStats.toRivals = (this.s.dayStats.toRivals ?? 0) + 1;
+    return true;
+  },
+
+  /** Rival shoppers: 'rival' (walking in, then browsing) and 'rivalLeave'. */
+  updateRivalShopper(c, dt) {
+    if (c.state === 'rival') {
+      if (!this.move(c, dt)) return;
+      c.timer -= dt;
+      if (c.timer > 0) return;
+      const r = this.s.rivals.find((x) => x.id === c.rivalId);
+      const back = r && this.outdoorPath(r.door.x, (x, z) => x === Math.floor(c.x) && z === Math.floor(c.z), r.id);
+      const exitX = this.random() < 0.5 ? -4 : LOT_W + 4;
+      c.state = 'rivalLeave';
+      c.path = [...(back ? back.reverse() : [{ x: c.x, z: SIDEWALK_Z }]), { x: exitX, z: SIDEWALK_Z }];
+    } else if (this.move(c, dt)) {
+      this.rt.customers = this.rt.customers.filter((x) => x !== c);
+    }
+  },
+
+  updateRivals(dt) {
+    for (const r of this.s.rivals) {
+      if (r.status !== 'building') continue;
+      r.progress += dt;
+      if (r.progress >= RIVALS.buildHours * 60) {
+        r.status = 'open';
+        this.notify('toast.rivalOpen', { name: r.name }, 'bad');
+        this.changed();
+      }
+    }
+    for (const p of this.rt.rivalPeople ?? []) {
+      if (p.path.length) {
+        this.move(p, dt);
+        continue;
+      }
+      // at their store: walk to another spot on their land every few seconds (building / tidying)
+      p.timer -= dt;
+      if (p.timer > 0) continue;
+      p.timer = 4 + this.random() * 6;
+      const r = this.s.rivals.find((x) => x.id === p.rivalId);
+      if (!r) continue;
+      const cells = r.plots.flatMap(cellsOfPlot);
+      const t = cells[Math.floor(this.random() * cells.length)];
+      const g = new Uint8Array(LOT_W * LOT_D).fill(1);
+      for (const c of cells) g[c.z * LOT_W + c.x] = 0;
+      const sx = Math.floor(p.x);
+      const sz = Math.floor(p.z);
+      if (sx < 0 || sz < 0 || sx >= LOT_W || sz >= LOT_D || g[sz * LOT_W + sx]) continue;
+      const path = bfs(g, LOT_W, LOT_D, { x: sx, z: sz }, (x, z) => x === t.x && z === t.z);
+      if (path) p.path = path.slice(1).map(center);
+    }
+    this.updateMissiles(dt);
+  },
+
+  // ---------- the launcher ----------
+
+  buyLauncher() {
+    if (this.s.launcher || !this.isOpen) return false;
+    if (this.s.cash < ICBM.launcherPrice) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = Math.round((this.s.cash - ICBM.launcherPrice) * 100) / 100;
+    this.s.launcher = true;
+    this.log('ledger.launcher', -ICBM.launcherPrice);
+    this.notify('toast.launcherBought');
+    this.changed();
+    return true;
+  },
+
+  rivalCenter(r) {
+    const cells = r.plots.flatMap(cellsOfPlot);
+    return {
+      x: cells.reduce((s, c) => s + c.x + 0.5, 0) / cells.length,
+      z: cells.reduce((s, c) => s + c.z + 0.5, 0) / cells.length,
+    };
+  },
+
+  /** Fire a missile at a rival store. */
+  launchMissile(rivalId) {
+    const r = this.s.rivals.find((x) => x.id === rivalId);
+    if (!r || !this.s.launcher || !this.isOpen) return false;
+    if (this.rt.missiles.some((m) => m.rivalId === rivalId)) return false; // one is already on its way
+    if (this.s.cash < ICBM.launchCost) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = Math.round((this.s.cash - ICBM.launchCost) * 100) / 100;
+    this.log('ledger.missile', -ICBM.launchCost, { name: r.name });
+    this.rt.missiles.push({ id: `m${this.rt.nextCid++}`, rivalId, t: 0, from: { ...LAUNCHER_POS }, to: this.rivalCenter(r) });
+    this.notify('toast.launched', { name: r.name });
+    this.changed();
+    return true;
+  },
+
+  updateMissiles(dt) {
+    for (const m of [...this.rt.missiles]) {
+      m.t += dt / ICBM.flightMinutes;
+      if (m.t < 1) continue;
+      this.rt.missiles = this.rt.missiles.filter((x) => x !== m);
+      this.destroyRival(m.rivalId, m.to);
+    }
+    for (const e of this.rt.explosions) e.t += dt / ICBM.blastMinutes;
+    this.rt.explosions = this.rt.explosions.filter((e) => e.t < 1);
+  },
+
+  destroyRival(rivalId, at) {
+    const s = this.s;
+    const r = s.rivals.find((x) => x.id === rivalId);
+    if (!r) return;
+    s.rivals = s.rivals.filter((x) => x !== r);
+    this.rt.explosions.push({ id: `e${this.rt.nextCid++}`, x: at.x, z: at.z, t: 0 });
+    this.rt.craters.push({ id: `k${this.rt.nextCid++}`, x: at.x, z: at.z, cells: r.plots.flatMap(cellsOfPlot) });
+    // whoever was in or walking to that store runs off
+    this.rt.rivalPeople = this.rt.rivalPeople.filter((p) => p.rivalId !== rivalId);
+    for (const c of this.rt.customers) {
+      if (c.rivalId === rivalId && c.state === 'rival') {
+        c.state = 'rivalLeave';
+        c.path = [{ x: c.x, z: SIDEWALK_Z }, { x: this.random() < 0.5 ? -4 : LOT_W + 4, z: SIDEWALK_Z }];
+      }
+    }
+    s.reputation = Math.max(0, s.reputation - ICBM.reputation);
+    s.totals.missiles = (s.totals.missiles ?? 0) + 1;
+    this.notify('toast.boom', { name: r.name }, 'bad');
+    this.changed();
+  },
+};
+

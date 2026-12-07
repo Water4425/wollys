@@ -9,12 +9,20 @@ Beyond buying and selling there is more to manage:
 - **Daily events**: a colour that is trending, a supplier sale, a rainy day, a tour bus, payday.
 - **Marketing**: flyers, newspaper and radio ads bring more customers for a few days.
 - **Special orders**: customers ask for a batch of bears by a deadline and pay a premium.
-- **Land**: the store stands on a lot of 2 × 2 m plots. Buy plots next to it (in the computer's
-  Store tab) to grow it in any shape; walls follow the land you own.
+- **Land**: the store stands on a big lot of 2 × 2 m plots. Click any grass on it (or a plot in the
+  computer's Store tab) and confirm to buy it; land that does not touch the store comes with the
+  plots that connect it. The store grows in any shape and the walls follow the land you own.
+- **Shopping baskets**: a basket stand by the entrance. Most customers take a basket and then buy
+  up to five bears instead of one.
+- **Rival stores**: from day 5 computer players may build their own bear store on land you do not
+  own (their owner walks in and builds it), take some of your customers and buy more land. A
+  missile launcher (€25,000, €10,000 per launch) wipes a rival store off the lot, at a cost in
+  reputation.
+- **Weather**: on rainy days it really rains.
 - **Twelve Wolly colours**, each with one shelf price you choose (in the computer or on a shelf).
 - **Shoplifting and litter**: a security guard walks around the store and catches the thieves they
-  spot; a security checkpoint by the door sets off an alarm, and the guard catches everyone who
-  sets it off. A cleaner picks up litter.
+  spot; a security checkpoint (it can stand right in the doorway) sets off an alarm, and the guard
+  catches everyone who sets it off. A cleaner picks up litter.
 - **Bank loans** with weekly interest, and **goals** that pay cash rewards.
 
 The game is in English, Dutch and Russian (picker in the top bar).
@@ -172,7 +180,9 @@ The bears are built from spheres by default (`frontend/src/game/Bear.jsx`). To u
 All game numbers (prices, wholesale costs, demand per colour, wages, rent, customers per hour,
 land prices (`LAND`), and so on) are in `frontend/src/game/catalog.js`.
 Events, ads, special orders, litter, loans and goals each have their own block there
-(`DAILY_EVENTS`, `MARKETING`, `SPECIAL_ORDERS`, `LITTER`, `LOANS`, `GOALS`).
+(`DAILY_EVENTS`, `MARKETING`, `SPECIAL_ORDERS`, `LITTER`, `LOANS`, `GOALS`), and so do baskets,
+rivals and the launcher (`BASKETS`, `RIVALS`, `ICBM`). The rival computer players live in
+`frontend/src/game/rivals.js`.
 `frontend/scripts/economy-sim.mjs` plays six weeks with a simple strategy and prints the weekly
 numbers: `cd frontend && node scripts/economy-sim.mjs "$PWD" [normal|cashier]`.
 Shoplifting is tuned with `THEFT` there: the chance a customer is a thief (higher in bigger
@@ -181,4 +191,4 @@ spot, the reach of a checkpoint and how often its alarm alone makes a thief drop
 four colours in stock makes roughly €100–350 profit in week 1 and €400–1,800 a week after that,
 plus goal rewards.
 Weekly fixed costs are about €660 before staff, plus €65 rent per plot of land bought. The first
-plot costs €700 and every next one €120 more. Saves from before land move onto the new lot.
+plot costs €700 and every next one €120 more. Saves from older versions move onto the new lot.

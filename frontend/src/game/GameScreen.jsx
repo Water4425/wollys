@@ -9,7 +9,7 @@ import Banners from '../ui/Banners.jsx';
 import Toasts from '../ui/Toasts.jsx';
 import ComputerPanel from '../ui/ComputerPanel.jsx';
 import ShelfPanel from '../ui/ShelfPanel.jsx';
-import { DaySummary, GameOver, Help } from '../ui/Dialogs.jsx';
+import { BuyLand, DaySummary, GameOver, Help, RivalDialog } from '../ui/Dialogs.jsx';
 import AdminPanel from '../ui/AdminPanel.jsx';
 
 const AUTOSAVE_MS = 15_000;
@@ -67,6 +67,11 @@ function GameView({ game, user, onLogout, onNewGame }) {
   const [saveState, setSaveState] = useState('saved');
   const [panel, setPanel] = useState(null); // null | {kind: 'computer' | 'help' | 'admin'} | {kind: 'shelf', id}
   const [placing, setPlacing] = useState(null); // null | {type, rot, moveId?}
+  const [landToBuy, setLandToBuy] = useState(null); // null | {px, pz}: asking to confirm
+  const closeLand = useCallback(() => setLandToBuy(null), []);
+  const [rivalPanel, setRivalPanel] = useState(null); // null | {id}: a rival store (or the launcher) was clicked
+  const openRival = useCallback((id) => setRivalPanel({ id }), []);
+  const closeRival = useCallback(() => setRivalPanel(null), []);
   const saving = useRef(Promise.resolve());
 
   // ---------- saving ----------
@@ -202,13 +207,16 @@ function GameView({ game, user, onLogout, onNewGame }) {
         onAdmin={() => setPanel({ kind: 'admin' })} />
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
-          onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} />
+          onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} onBuyLand={setLandToBuy}
+          onRival={openRival} />
         <Banners game={game} placing={placing} onCancelPlacing={() => setPlacing(null)} />
         <Toasts game={game} version={version} />
       </main>
       <StockBar game={game} placing={placing} onPlace={startPlacing} />
 
-      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} />}
+      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} />}
+      {landToBuy && <BuyLand game={game} plot={landToBuy} onClose={closeLand} />}
+      {rivalPanel && <RivalDialog game={game} rivalId={rivalPanel.id} onClose={closeRival} />}
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}
       {panel?.kind === 'help' && <Help onClose={closePanel} />}
       {panel?.kind === 'admin' && user.admin && <AdminPanel user={user} onClose={closePanel} />}

@@ -4,17 +4,27 @@
 // customers walking around; those are not saved (closing time clears them anyway).
 
 import {
-  BANKRUPT_LIMIT, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
-  DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_W, LAND, LOT_D, LOT_W, PLOT,
+  BANKRUPT_LIMIT, BASKETS, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_D, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
   QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
   DAILY_EVENTS, GOALS, LITTER, LOANS, MARKETING, SPECIAL_ORDERS,
 } from './catalog.js';
+import { rivalMethods } from './rivals.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 const PLOTS_W = LOT_W / PLOT;
 const PLOTS_D = LOT_D / PLOT;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** Index i with probability weights[i] (weights add up to 1), for a random number r in [0, 1). */
+function pickIndex(weights, r) {
+  for (let i = 0; i < weights.length; i++) {
+    r -= weights[i];
+    if (r < 0) return i;
+  }
+  return weights.length - 1;
+}
 
 /** Plot numbers are pz * PLOTS_W + px. */
 export function plotId(px, pz) {
@@ -23,7 +33,7 @@ export function plotId(px, pz) {
 
 /** The home stands on these plots; they can never be bought. */
 export function isHomePlot(px, pz) {
-  return px * PLOT < HOME_W && pz * PLOT < STORE_Z0;
+  return px * PLOT < HOME_W && pz * PLOT >= STORE_Z0 - HOME_D && pz * PLOT < STORE_Z0;
 }
 
 /** The plots of the starting store. */
@@ -83,13 +93,23 @@ export function newState() {
     loan: 0,
     goalsDone: [],
     totals: emptyTotals(), // lifetime numbers, for goals
+    rivals: [], // rival stores: {id, name, color, plots, status: 'building' | 'open', progress, door}
+    nextRivalId: 1,
+    launcher: false,
   };
 }
 
 /** Fill in fields that older saves may lack. */
 function migrate(saved) {
   saved = { ...saved };
-  if (!saved.land) {
+  if (saved.land && (saved.version ?? 2) < 3) {
+    // version 2: a 16 × 10 lot (8 plots wide) with the store from z = 4. The lot grew backwards
+    // and to the right, so everything moves back by the difference.
+    const dz = STORE_Z0 - 4;
+    saved.land = saved.land.map((id) => plotId(id % 8, Math.floor(id / 8) + dz / PLOT));
+    saved.furniture = (saved.furniture ?? []).map((f) => ({ ...f, z: f.z + dz }));
+    saved.litter = (saved.litter ?? []).map((l) => ({ ...l, z: l.z + dz }));
+  } else if (!saved.land) {
     // version 1: a rectangle of `width` × 6 from z = 0, grown by `expansions` of two columns.
     // It becomes the front of the new lot; everything inside moves back by STORE_Z0.
     const oldWidth = saved.width ?? STORE_START_W;
@@ -139,7 +159,10 @@ export class Game {
   constructor(saved, { random = Math.random } = {}) {
     this.s = saved ? migrate(saved) : newState();
     this.random = random;
-    this.rt = { customers: [], queue: [], staff: [], nextCid: 1, alarms: {} };
+    this.rt = {
+      customers: [], queue: [], staff: [], nextCid: 1, alarms: {},
+      rivalPeople: [], missiles: [], explosions: [], craters: [],
+    };
     this.listeners = new Set();
     this.events = [];
     this.version = 0;
@@ -147,6 +170,7 @@ export class Game {
     this.paused = false;
     this.emitTimer = 0;
     this.syncStaff();
+    this.syncRivals();
   }
 
   // ---------- subscription (for React) ----------
@@ -246,16 +270,53 @@ export class Game {
     return LAND.base + LAND.step * this.plotsBought();
   }
 
-  /** 'owned', 'home', 'buyable' (touches the store) or 'far'. */
+  /** 'owned', 'home' or 'buyable'. */
   plotStatus(px, pz) {
+    if (px < 0 || pz < 0 || px >= PLOTS_W || pz >= PLOTS_D) return 'outside';
     if (this.s.land.includes(plotId(px, pz))) return 'owned';
     if (isHomePlot(px, pz)) return 'home';
-    const touches = DIRS.some(([dx, dz]) => {
-      const nx = px + dx;
-      const nz = pz + dz;
-      return nx >= 0 && nz >= 0 && nx < PLOTS_W && nz < PLOTS_D && this.s.land.includes(plotId(nx, nz));
-    });
-    return touches ? 'buyable' : 'far';
+    if (this.rivalOfPlot(plotId(px, pz))) return 'rival';
+    return 'buyable';
+  }
+
+  /** The plot of a cell (or of any point on the lot). */
+  plotAt(x, z) {
+    return { px: Math.floor(x / PLOT), pz: Math.floor(z / PLOT) };
+  }
+
+  /**
+   * What buying plot (px, pz) takes: that plot plus the fewest plots that connect it to the store
+   * (never through the home), and what they cost together. Null when it cannot be bought.
+   */
+  landOffer(px, pz) {
+    if (this.plotStatus(px, pz) !== 'buyable') return null;
+    // breadth-first search from the plot to the nearest land you own
+    const prev = new Map([[plotId(px, pz), null]]);
+    const todo = [[px, pz]];
+    let reached = null;
+    for (let i = 0; i < todo.length && !reached; i++) {
+      const [x, z] = todo[i];
+      for (const [dx, dz] of DIRS) {
+        const nx = x + dx;
+        const nz = z + dz;
+        const status = this.plotStatus(nx, nz);
+        const id = plotId(nx, nz);
+        if (status === 'outside' || status === 'home' || status === 'rival' || prev.has(id)) continue;
+        prev.set(id, plotId(x, z));
+        if (status === 'owned') {
+          reached = plotId(x, z);
+          break;
+        }
+        todo.push([nx, nz]);
+      }
+    }
+    if (reached === null) return null;
+    const plots = [];
+    for (let id = reached; id !== null; id = prev.get(id)) plots.push({ px: id % PLOTS_W, pz: Math.floor(id / PLOTS_W) });
+    const bought = this.plotsBought();
+    let cost = 0;
+    for (let i = 0; i < plots.length; i++) cost += LAND.base + LAND.step * (bought + i);
+    return { plots, cost };
   }
 
   plotsGrid() {
@@ -266,15 +327,17 @@ export class Game {
     return rows;
   }
 
+  /** Buy plot (px, pz), with the plots that connect it to the store (see landOffer). */
   buyLand(px, pz) {
-    if (!this.isOpen || this.plotStatus(px, pz) !== 'buyable') return false;
-    const cost = this.landPrice();
+    const offer = this.landOffer(px, pz);
+    if (!this.isOpen || !offer) return false;
+    const cost = offer.cost;
     if (this.s.cash < cost) {
       this.notify('toast.noCash', {}, 'bad');
       return false;
     }
     this.s.cash = round2(this.s.cash - cost);
-    this.s.land = [...this.s.land, plotId(px, pz)];
+    this.s.land = [...this.s.land, ...offer.plots.map((p) => plotId(p.px, p.pz))];
     this.log('ledger.land', -cost);
     this.notify('toast.landBought');
     this.rerouteAll();
@@ -286,6 +349,12 @@ export class Game {
     const L = this.layout;
     const same = (c) => c.x === x && c.z === z;
     return same(L.door) || same(L.register) || same(L.staffDoor) || L.queueLane.some(same);
+  }
+
+  /** Is cell (x, z) close enough to the door for the basket stand? */
+  nearDoor(x, z) {
+    const L = this.layout;
+    return Math.hypot(x - L.door.x, z - L.door.z) <= BASKETS.range;
   }
 
   /** Is (x, z) a cell of the store (land you own)? */
@@ -311,8 +380,8 @@ export class Game {
     const mark = (f) => {
       for (const c of this.cellsOf(f.type, f.x, f.z, f.rot)) if (this.inBounds(c.x, c.z)) g[c.z * width + c.x] = 1;
     };
-    for (const f of this.s.furniture) if (f.id !== ignoreId) mark(f);
-    if (extra) mark(extra);
+    for (const f of this.s.furniture) if (f.id !== ignoreId && !FURNITURE[f.type].walkThrough) mark(f);
+    if (extra && !FURNITURE[extra.type].walkThrough) mark(extra);
     return g;
   }
 
@@ -353,10 +422,19 @@ export class Game {
   /** Can `type` be placed with its corner at (x, z)? Everything must stay reachable from the door. */
   canPlace(type, x, z, rot, ignoreId = null) {
     const cells = this.cellsOf(type, x, z, rot);
+    if (type === 'baskets' && !this.nearDoor(x, z)) return false; // baskets go at the entrance
     const grid = this.blockedGrid(null, ignoreId);
     const { width } = this.s;
+    const L0 = this.layout;
+    // a walk-through gate may stand in the doorway; nothing else may stand on a reserved cell
+    const walk = FURNITURE[type].walkThrough;
+    const taken = new Set();
+    for (const f of this.s.furniture) {
+      if (f.id !== ignoreId) for (const c of this.cellsOf(f.type, f.x, f.z, f.rot)) taken.add(c.z * width + c.x);
+    }
     for (const c of cells) {
-      if (!this.inBounds(c.x, c.z) || this.isReserved(c.x, c.z) || grid[c.z * width + c.x]) return false;
+      const reserved = this.isReserved(c.x, c.z) && !(walk && c.x === L0.door.x && c.z === L0.door.z);
+      if (!this.inBounds(c.x, c.z) || reserved || grid[c.z * width + c.x] || taken.has(c.z * width + c.x)) return false;
     }
     const candidate = { type, x, z, rot, id: '__new' };
     const full = this.blockedGrid(candidate, ignoreId);
@@ -851,6 +929,7 @@ export class Game {
     this.spawnCustomers(dt);
     for (const c of [...this.rt.customers]) this.updateCustomer(c, dt);
     this.updateStaff(dt);
+    this.updateRivals(dt);
 
     if (this.arrivedPackages().length > before) this.notify('toast.delivered');
     if (this.s.minute >= DAY_END) this.endDay();
@@ -908,27 +987,45 @@ export class Game {
       stolen: [],
       flexible: this.random() < 0.5,
       target: null,
-      carrying: null,
-      price: 0,
+      carrying: null, // the colour shown in their hands (the first bear picked)
+      items: [], // bears picked: {color, price}
+      basket: false, // true once they took a basket from the stand
+      wantCount: 1,
+      price: 0, // total to pay
       timer: 0,
       patience: QUEUE_PATIENCE,
       arrived: false,
       shirt: shirts[Math.floor(this.random() * shirts.length)],
       skin: ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'][Math.floor(this.random() * 5)],
     };
+    // some walk past to a rival store instead
+    if (!c.thief && this.random() < this.rivalShare() && this.spawnRivalShopper(c)) return;
     this.s.dayStats.customers++;
     this.s.weekStats.customers++;
     const shelf = this.chooseShelf(c);
     c.target = shelf?.id ?? null;
-    const inside = shelf ? this.pathToFurniture(L.door, shelf) : this.pathToRandomSpot(L.door);
+    // a basket stand by the door: most customers walk past it and take a basket
+    const stand = c.thief ? null : this.s.furniture.find((f) => f.type === 'baskets');
+    let via = [];
+    let from = L.door;
+    if (stand && this.random() < BASKETS.take) {
+      const toStand = this.pathToFurniture(L.door, stand);
+      if (toStand) {
+        via = toStand.map(center);
+        via[via.length - 1] = { ...via[via.length - 1], grab: true };
+        from = toStand[toStand.length - 1];
+        c.wantCount = 1 + pickIndex(BASKETS.counts, this.random());
+      }
+    }
+    const inside = shelf ? this.pathToFurniture(from, shelf) : this.pathToRandomSpot(from);
     if (!inside) return;
-    c.path = [{ x: L.outsideDoor.x, z: this.s.depth + 1.8 }, L.outsideDoor, ...inside.map(center)];
+    c.path = [{ x: L.outsideDoor.x, z: this.s.depth + 1.8 }, L.outsideDoor, ...via, ...inside.map(center)];
     this.rt.customers.push(c);
   }
 
   /** The shelf a customer heads to: one with their color, or (if flexible) any with bears. */
-  chooseShelf(c) {
-    const stocked = this.s.furniture.filter((f) => f.slots.some(Boolean));
+  chooseShelf(c, skipId = null) {
+    const stocked = this.s.furniture.filter((f) => f.id !== skipId && f.slots.some(Boolean));
     let options = c.want ? stocked.filter((f) => f.slots.includes(c.want)) : stocked;
     if (!options.length && c.flexible) options = stocked;
     if (!options.length) return null;
@@ -961,6 +1058,7 @@ export class Game {
       if (dist <= step) {
         c.x = t.x;
         c.z = t.z;
+        if (t.grab) c.basket = true; // passing the basket stand
         c.path.shift();
         step -= dist;
       } else {
@@ -1005,7 +1103,8 @@ export class Game {
         if (c.arrived) c.heading = -Math.PI / 2; // face the register
         c.patience -= dt;
         if (c.patience <= 0) {
-          this.s.inventory.bears[c.carrying]++;
+          for (const it of c.items) this.s.inventory.bears[it.color]++;
+          c.items = [];
           c.carrying = null;
           this.s.reputation = clamp(this.s.reputation - 1, 0, 100);
           this.notify('toast.walkedOut', {}, 'bad');
@@ -1027,6 +1126,10 @@ export class Game {
       case 'leave':
         if (this.move(c, dt)) this.rt.customers = this.rt.customers.filter((x) => x !== c);
         break;
+      case 'rival':
+      case 'rivalLeave':
+        this.updateRivalShopper(c, dt);
+        break;
       default:
         break;
     }
@@ -1046,7 +1149,12 @@ export class Game {
       color = [...new Set(present)].sort((a, b) =>
         this.priceOf(f, a) / BEAR_COLORS[a].suggested - this.priceOf(f, b) / BEAR_COLORS[b].suggested)[0];
     }
+    const hasSome = c.items.length > 0;
     if (!color) {
+      if (hasSome) {
+        this.toQueue(c); // pay for what is in the basket
+        return;
+      }
       this.s.reputation = clamp(this.s.reputation - 0.15, 0, 100);
       this.lose(c, 'noStock');
       return;
@@ -1056,19 +1164,43 @@ export class Game {
     const loves = color === c.want ? 1.08 : 1;
     const maxPay = BEAR_COLORS[color].suggested * c.budget * repMul * loves * (1 + this.appeal());
     if (price > maxPay) {
+      if (hasSome) {
+        this.toQueue(c);
+        return;
+      }
       this.s.reputation = clamp(this.s.reputation - 0.15, 0, 100);
       this.lose(c, 'tooExpensive');
       return;
     }
     f.slots[f.slots.indexOf(color)] = null;
     f.rev++;
-    c.carrying = color;
-    c.price = price;
+    c.items.push({ color, price });
+    c.carrying = c.items[0].color;
+    c.price = round2(c.price + price);
+    this.dirty = true;
+    // with a basket: look for more, on this shelf or the next one
+    if (c.basket && c.items.length < Math.min(c.wantCount, BASKETS.max)) {
+      if (f.slots.some(Boolean)) {
+        c.timer = 1 + this.random() * 2;
+        return; // keep browsing here
+      }
+      const next = this.chooseShelf(c, f.id);
+      const path = next && this.pathToFurniture({ x: Math.floor(c.x), z: Math.floor(c.z) }, next);
+      if (path) {
+        c.target = next.id;
+        c.path = path.map(center);
+        c.state = 'enter';
+        return;
+      }
+    }
+    this.toQueue(c);
+  }
+
+  toQueue(c) {
     c.state = 'queue';
     c.patience = QUEUE_PATIENCE;
     this.rt.queue.push(c);
     this.routeToQueue(c);
-    this.dirty = true;
   }
 
   /** A shoplifter grabs one or more bears (their favourite first) and makes for the door. */
@@ -1167,15 +1299,18 @@ export class Game {
   completeSale(c) {
     const s = this.s;
     s.cash = round2(s.cash + c.price);
-    const cost = BEAR_COLORS[c.carrying].cost;
+    const n = c.items.length;
+    const cost = c.items.reduce((sum, it) => sum + BEAR_COLORS[it.color].cost, 0);
     for (const st of [s.dayStats, s.weekStats]) {
       st.revenue = round2(st.revenue + c.price);
       st.cogs = round2(st.cogs + cost);
-      st.sales++;
+      st.sales += n;
     }
-    s.totals.sales++;
+    s.totals.sales += n;
     s.totals.revenue = round2(s.totals.revenue + c.price);
-    const fair = c.price <= BEAR_COLORS[c.carrying].suggested;
+    const fair = c.items.every((it) => it.price <= BEAR_COLORS[it.color].suggested);
+    c.items = [];
+    c.carrying = null;
     const dirt = LITTER.repPerPiece * Math.min(s.litter.length, LITTER.repMaxPieces);
     s.reputation = clamp(s.reputation + (fair ? 0.2 : 0.05) - dirt, 0, 100);
     this.rt.queue = this.rt.queue.filter((x) => x !== c);
@@ -1194,6 +1329,7 @@ export class Game {
     this.rt.queue = this.rt.queue.filter((x) => x !== c);
     this.dropLitter(c);
     c.state = 'leave';
+    c.basket = false; // the basket stays in the store
     const inside = c.z < this.s.depth
       ? this.findPath({ x: c.x, z: c.z }, (x, z) => x === L.door.x && z === L.door.z) ?? [L.door]
       : [];
@@ -1385,7 +1521,7 @@ export class Game {
     // shops close: whoever is still inside puts their bear back and goes home
     for (const c of this.rt.customers) {
       if (c.state === 'steal') for (const color of c.stolen) s.inventory.bears[color]++;
-      else if (c.carrying) s.inventory.bears[c.carrying]++;
+      else for (const it of c.items ?? []) s.inventory.bears[it.color]++;
     }
     this.rt.customers = [];
     this.rt.queue = [];
@@ -1434,6 +1570,8 @@ export class Game {
     this.s.campaigns = this.activeCampaigns();
     this.rollDailyEvent();
     this.updateSpecialOrders();
+    this.rt.craters = [];
+    this.rivalsMorning();
     this.changed();
   }
 
@@ -1458,3 +1596,5 @@ export class Game {
 function center(c) {
   return { x: c.x + 0.5, z: c.z + 0.5 };
 }
+
+Object.assign(Game.prototype, rivalMethods);

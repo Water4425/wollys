@@ -301,9 +301,16 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .land-map .plot { aspect-ratio: 1; border-radius: 6px; border: 1px solid #d8c8b4; font-size: 1.1em; padding: 0; cursor: default; }
 .land-map .plot.owned { background: #efe3d3; }
 .land-map .plot.home { background: #c79a6b; }
-.land-map .plot.far { background: #b9d6a2; border-color: #a6c78c; }
+
 .land-map .plot.buyable { background: #d6ecc4; border: 2px dashed #5d9b4a; cursor: pointer; }
 .land-map .plot.buyable:hover:not(:disabled) { background: #c2e3a8; }
 .land-map .plot.buyable:disabled { opacity: 0.55; cursor: not-allowed; }
 .land-map .street { text-align: center; background: #4b4d55; color: #fff; border-radius: 6px; padding: 0.3em; font-size: 0.85em; }
 .table.prices.compact { margin: 0.3em 0; width: auto; }
+
+/* rival stores and the launcher */
+.rival-row { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0.55em 0; border-bottom: 1px dashed var(--line); }
+.rival-launcher { margin-top: 0.8em; }
+.btn.danger { background: #c62828; color: #fff; border-color: #a31f1f; }
+.btn.danger:disabled { opacity: 0.5; }
+.land-map .plot.rival { color: #fff; border-color: rgba(0, 0, 0, 0.2); }

@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { DOOR_X, FURNITURE, PLOT, STORE_Z0 } from './catalog.js';
+import { DOOR_X, FURNITURE, LOT_D, LOT_W, PLOT, RIVALS, STORE_START_W, STORE_Z0 } from './catalog.js';
+import { LAUNCHER_POS } from './rivals.js';
 import { footprint } from './engine.js';
 import { Bear } from './Bear.jsx';
 
@@ -41,6 +42,19 @@ const M = {
   guardShirt: mat('#26324a'),
   cleanerShirt: mat('#3f9b7a'),
   paper: mat('#f4f1e8'),
+  basket: mat('#e04848', { roughness: 0.6 }),
+  dirt: mat('#a08060'),
+  scaffold: mat('#d9a441', { metalness: 0.3 }),
+  army: mat('#56613f'),
+  tyre: mat('#222222'),
+  missile: mat('#f2f2f2', { metalness: 0.3, roughness: 0.4 }),
+  nose: mat('#c62828'),
+  smoke: mat('#d8d8d8', { transparent: true, opacity: 0.55, depthWrite: false }),
+  scorch: mat('#2b2622'),
+  rubble: mat('#7b6f66'),
+  zone: mat('#5aa9e6', { transparent: true, opacity: 0.3, depthWrite: false }),
+  landOk: mat('#7ddf64', { transparent: true, opacity: 0.55, depthWrite: false }),
+  landNo: mat('#e86a5a', { transparent: true, opacity: 0.5, depthWrite: false }),
   gate: mat('#dfe5ea', { metalness: 0.3, roughness: 0.35 }),
   alarmOff: mat('#7a8a96', { emissive: '#3a4650', emissiveIntensity: 0.4 }),
   alarmOn: mat('#ff3b3b', { emissive: '#ff2020', emissiveIntensity: 2 }),
@@ -121,11 +135,11 @@ function useFloorTexture(game, width, depth, landKey) {
     for (const row of game.plotsGrid()) {
       for (const p of row) {
         if (p.status !== 'buyable') continue;
-        g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        g.fillStyle = 'rgba(255, 255, 255, 0.06)';
         g.fillRect(p.px * PLOT * px, p.pz * PLOT * px, PLOT * px, PLOT * px);
-        g.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        g.strokeStyle = 'rgba(255, 255, 255, 0.4)';
         g.setLineDash([14, 10]);
-        g.lineWidth = 4;
+        g.lineWidth = 3;
         g.strokeRect(p.px * PLOT * px + 4, p.pz * PLOT * px + 4, PLOT * px - 8, PLOT * px - 8);
         g.setLineDash([]);
       }
@@ -163,25 +177,64 @@ function useFloorTexture(game, width, depth, landKey) {
   }, [game, width, depth, landKey]);
 }
 
-function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt }) {
+/**
+ * The lot. While placing furniture it reports the cell under the pointer; otherwise pointing at
+ * grass that is for sale highlights it, and a click offers to buy it.
+ */
+function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLandHover, onBuyLand }) {
   const tex = useFloorTexture(game, width, depth, landKey);
   useEffect(() => () => tex.dispose(), [tex]);
   const cellOf = (e) => ({ x: Math.floor(e.point.x), z: Math.floor(e.point.z) });
+  const landAt = (e) => {
+    const p = game.plotAt(e.point.x, e.point.z);
+    return game.plotStatus(p.px, p.pz) === 'buyable' ? p : null;
+  };
   return (
     <mesh
       rotation={[-Math.PI / 2, 0, 0]}
       position={[width / 2, 0.001, depth / 2]}
       receiveShadow
-      onPointerMove={(e) => placing && onHover(cellOf(e))}
-      onPointerOut={() => placing && onHover(null)}
+      onPointerMove={(e) => {
+        if (placing) {
+          onHover(cellOf(e));
+          return;
+        }
+        const p = landAt(e);
+        onLandHover(p);
+        document.body.style.cursor = p ? 'pointer' : '';
+      }}
+      onPointerOut={() => {
+        if (placing) onHover(null);
+        onLandHover(null);
+        document.body.style.cursor = '';
+      }}
       onClick={(e) => {
-        if (placing && isClick(e)) onPlaceAt(cellOf(e));
+        if (!isClick(e)) return;
+        if (placing) {
+          onPlaceAt(cellOf(e));
+          return;
+        }
+        // something in front (a shelf, a person, the computer) handles its own click
+        if (e.intersections[0]?.object !== e.object) return;
+        const p = landAt(e);
+        if (p) onBuyLand(p);
       }}
     >
       <planeGeometry args={[width, depth]} />
       <meshStandardMaterial map={tex} roughness={0.9} transparent alphaTest={0.01} />
     </mesh>
   );
+}
+
+/** The plots a click would buy: green when you can pay for them, red when not. */
+function LandHover({ game, plot }) {
+  const offer = plot ? game.landOffer(plot.px, plot.pz) : null;
+  if (!offer) return null;
+  const material = offer.cost <= game.s.cash ? M.landOk : M.landNo;
+  return offer.plots.map((p) => (
+    <mesh key={`${p.px}-${p.pz}`} geometry={box} material={material} raycast={() => null}
+      position={[p.px * PLOT + PLOT / 2, 0.03, p.pz * PLOT + PLOT / 2]} scale={[PLOT - 0.08, 0.04, PLOT - 0.08]} />
+  ));
 }
 
 function Outside({ width, depth }) {
@@ -203,7 +256,7 @@ function Outside({ width, depth }) {
 // ---------- walls, home, sign ----------
 
 /** A wall along x from x0 to x1 at z, skipping the given gaps ([from, to] pairs). */
-function WallX({ x0, x1, z, gaps = [] }) {
+function WallX({ x0, x1, z, gaps = [], material = M.wall, trim = M.wallTrim }) {
   const parts = [];
   let start = x0;
   for (const [g0, g1] of [...gaps].sort((a, b) => a[0] - b[0])) {
@@ -213,17 +266,17 @@ function WallX({ x0, x1, z, gaps = [] }) {
   if (x1 > start) parts.push([start, x1]);
   return parts.map(([a, b]) => (
     <group key={`${a}-${b}`}>
-      <Box material={M.wall} position={[(a + b) / 2, WALL_H / 2, z]} scale={[b - a, WALL_H, WALL_T]} />
-      <Box material={M.wallTrim} position={[(a + b) / 2, WALL_H + 0.03, z]} scale={[b - a + 0.02, 0.06, WALL_T + 0.04]} />
+      <Box material={material} position={[(a + b) / 2, WALL_H / 2, z]} scale={[b - a, WALL_H, WALL_T]} />
+      <Box material={trim} position={[(a + b) / 2, WALL_H + 0.03, z]} scale={[b - a + 0.02, 0.06, WALL_T + 0.04]} />
     </group>
   ));
 }
 
-function WallZ({ z0, z1, x }) {
+function WallZ({ z0, z1, x, material = M.wall, trim = M.wallTrim }) {
   return (
     <group>
-      <Box material={M.wall} position={[x, WALL_H / 2, (z0 + z1) / 2]} scale={[WALL_T, WALL_H, z1 - z0]} />
-      <Box material={M.wallTrim} position={[x, WALL_H + 0.03, (z0 + z1) / 2]} scale={[WALL_T + 0.04, 0.06, z1 - z0 + 0.02]} />
+      <Box material={material} position={[x, WALL_H / 2, (z0 + z1) / 2]} scale={[WALL_T, WALL_H, z1 - z0]} />
+      <Box material={trim} position={[x, WALL_H + 0.03, (z0 + z1) / 2]} scale={[WALL_T + 0.04, 0.06, z1 - z0 + 0.02]} />
     </group>
   );
 }
@@ -234,9 +287,16 @@ function WallZ({ z0, z1, x }) {
  */
 function wallRuns(game, width, depth) {
   const L = game.layout;
-  const own = (x, z) => game.ownsCell(x, z);
-  const isGap = (x, z, side) => (side === 'front' && x === L.door.x && z === L.door.z)
-    || (side === 'back' && x === L.staffDoor.x && z === L.staffDoor.z);
+  return wallRunsOf((x, z) => game.ownsCell(x, z), width, depth,
+    (x, z, dx, dz) => (dz === 1 && x === L.door.x && z === L.door.z)
+      || (dz === -1 && x === L.staffDoor.x && z === L.staffDoor.z));
+}
+
+/**
+ * Walls around the cells for which own(x, z) is true, merged into runs. isGap(x, z, dx, dz):
+ * leave open the side (dx, dz) of cell (x, z).
+ */
+function wallRunsOf(own, width, depth, isGap) {
   const xRuns = []; // [x0, x1, z]
   for (let z = 0; z <= depth; z++) {
     let start = null;
@@ -245,7 +305,7 @@ function wallRuns(game, width, depth) {
       const above = own(x, z - 1);
       const below = own(x, z);
       const wall = x < width && above !== below
-        && !(above && isGap(x, z - 1, 'front')) && !(below && isGap(x, z, 'back'));
+        && !(above && isGap(x, z - 1, 0, 1)) && !(below && isGap(x, z, 0, -1));
       if (wall && start === null) start = x;
       if (!wall && start !== null) {
         xRuns.push([start, x, z]);
@@ -257,7 +317,10 @@ function wallRuns(game, width, depth) {
   for (let x = 0; x <= width; x++) {
     let start = null;
     for (let z = 0; z <= depth; z++) {
-      const wall = z < depth && own(x - 1, z) !== own(x, z);
+      const left = own(x - 1, z);
+      const right = own(x, z);
+      const wall = z < depth && left !== right
+        && !(left && isGap(x - 1, z, 1, 0)) && !(right && isGap(x, z, -1, 0));
       if (wall && start === null) start = z;
       if (!wall && start !== null) {
         zRuns.push([start, z, x]);
@@ -470,6 +533,46 @@ function TableFrame() {
   );
 }
 
+/** A shopping basket: an open red box with a handle; bears (colours) inside. */
+function Basket({ items = [], scale = 1 }) {
+  return (
+    <group scale={scale}>
+      <Box material={M.basket} position={[0, 0.01, 0]} scale={[0.34, 0.02, 0.24]} />
+      <Box material={M.basket} position={[0, 0.08, 0.115]} scale={[0.34, 0.16, 0.012]} />
+      <Box material={M.basket} position={[0, 0.08, -0.115]} scale={[0.34, 0.16, 0.012]} />
+      <Box material={M.basket} position={[0.165, 0.08, 0]} scale={[0.012, 0.16, 0.24]} />
+      <Box material={M.basket} position={[-0.165, 0.08, 0]} scale={[0.012, 0.16, 0.24]} />
+      <Box material={M.metal} position={[0, 0.25, 0]} scale={[0.012, 0.012, 0.22]} />
+      {items.map((color, i) => (
+        <Bear key={i} color={color} scale={0.13} position={[-0.11 + (i % 3) * 0.11, 0.05 + Math.floor(i / 3) * 0.06, i % 2 ? 0.03 : -0.03]} />
+      ))}
+    </group>
+  );
+}
+
+/** The basket stand by the entrance: a low stand with a stack of baskets. */
+function BasketStand() {
+  return (
+    <group>
+      <Box material={M.metal} position={[0, 0.05, 0]} scale={[0.5, 0.1, 0.4]} />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <group key={i} position={[0, 0.1 + i * 0.07, 0]} rotation={[0, i % 2 ? 0.08 : -0.05, 0]}>
+          <Basket scale={1.2} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** While placing a basket stand: the cells near the door where it may go. */
+function DoorZone({ game }) {
+  const cells = game.ownedCells().filter((c) => game.nearDoor(c.x, c.z) && !game.isReserved(c.x, c.z));
+  return cells.map((c) => (
+    <mesh key={`${c.x}-${c.z}`} geometry={box} material={M.zone} raycast={() => null}
+      position={[c.x + 0.5, 0.02, c.z + 0.5]} scale={[0.92, 0.02, 0.92]} />
+  ));
+}
+
 /** A security gate: two posts with sensors and a light on top that flashes red on an alarm. */
 function Checkpoint() {
   return (
@@ -534,6 +637,7 @@ const Furniture = memo(function Furniture({ f, onOpen, disabled }) {
       {f.type === 'table' && <TableFrame />}
       {f.type === 'plant' && <Plant />}
       {f.type === 'checkpoint' && <Checkpoint />}
+      {f.type === 'baskets' && <BasketStand />}
       {def.slots > 0 && f.slots.map((color, i) => color && (
         <Bear key={i} color={color} position={slots[i]} scale={scale} />
       ))}
@@ -562,7 +666,7 @@ function Ghost({ game, placing, cell }) {
 
 // ---------- people ----------
 
-function Person({ who, shirt, skin, carrying, cap = false }) {
+function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = false }) {
   const ref = useRef();
   const legs = useRef([]);
   const arms = useRef([]);
@@ -583,8 +687,9 @@ function Person({ who, shirt, skin, carrying, cap = false }) {
     for (let i = 0; i < 2; i++) {
       const arm = arms.current[i];
       if (!arm) continue;
-      arm.rotation.x = carrying ? -0.95 : (i ? swing : -swing) * 0.8;
-      arm.rotation.z = carrying ? (i ? 0.25 : -0.25) : (i ? -0.06 : 0.06);
+      const holding = carrying && !basket; // a bear in both hands; a basket hangs from the right one
+      arm.rotation.x = holding ? -0.95 : (i ? swing : -swing) * (basket && i ? 0.3 : 0.8);
+      arm.rotation.z = holding ? (i ? 0.25 : -0.25) : (i ? -0.06 : 0.06);
     }
   });
   const shirtMat = useMemo(() => (typeof shirt === 'string' ? mat(shirt) : shirt), [shirt]);
@@ -603,6 +708,11 @@ function Person({ who, shirt, skin, carrying, cap = false }) {
           <mesh geometry={cylinder} material={shirtMat} position={[0, -0.11, 0]} scale={[0.06, 0.24, 0.06]} castShadow />
           <mesh geometry={cylinder} material={skinMat} position={[0, -0.3, 0]} scale={[0.045, 0.18, 0.045]} castShadow />
           <mesh geometry={sphere} material={skinMat} position={[0, -0.41, 0]} scale={0.055} />
+          {basket && i === 1 && (
+            <group position={[0.04, -0.7, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <Basket items={items ? items.split(',') : []} />
+            </group>
+          )}
         </group>
       ))}
       <mesh geometry={sphere} material={skinMat} position={[0, 1.26, 0]} scale={0.17} castShadow />
@@ -613,7 +723,7 @@ function Person({ who, shirt, skin, carrying, cap = false }) {
           <Box material={M.guardShirt} position={[0, 1.39, 0.15]} scale={[0.2, 0.02, 0.12]} />
         </>
       )}
-      {carrying && <Bear color={carrying} position={[0, 0.72, 0.2]} scale={0.3} />}
+      {carrying && !basket && <Bear color={carrying} position={[0, 0.72, 0.2]} scale={0.3} />}
     </group>
   );
 }
@@ -647,7 +757,8 @@ function People({ game }) {
   return (
     <>
       {game.rt.customers.map((c) => (
-        <Person key={`c${c.id}`} who={c} shirt={c.shirt} skin={c.skin} carrying={c.carrying} />
+        <Person key={`c${c.id}`} who={c} shirt={c.shirt} skin={c.skin} carrying={c.carrying} basket={c.basket}
+          items={(c.items ?? []).map((it) => it.color).join(',')} />
       ))}
       {game.rt.staff.map((st) => (
         <Person key={`s${st.id}`} who={st} shirt={STAFF_SHIRT[st.role] ?? M.staffShirt} skin="#f1c27d"
@@ -657,6 +768,256 @@ function People({ game }) {
   );
 }
 
+
+// ---------- rivals, the launcher, missiles ----------
+
+function useTextTexture(text, color) {
+  const tex = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = color;
+    g.lineWidth = 12;
+    g.strokeRect(6, 6, 500, 116);
+    g.fillStyle = color;
+    let size = 64;
+    g.font = `bold ${size}px "Trebuchet MS", system-ui, sans-serif`;
+    while (size > 24 && g.measureText(text).width > 470) g.font = `bold ${--size}px "Trebuchet MS", system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 256, 68);
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, [text, color]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return tex;
+}
+
+/** A rival bear store: scaffolding while it is built, then walls, shelves and a sign. Click it. */
+function RivalStore({ game, r, onRival }) {
+  const key = r.plots.join(',');
+  const cells = useMemo(() => r.plots.flatMap((id) => {
+    const px = id % (LOT_W / PLOT);
+    const pz = Math.floor(id / (LOT_W / PLOT));
+    const out = [];
+    for (let j = 0; j < PLOT; j++) for (let i = 0; i < PLOT; i++) out.push({ x: px * PLOT + i, z: pz * PLOT + j });
+    return out;
+  }), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const door = r.door;
+  const runs = useMemo(() => {
+    const set = new Set(cells.map((c) => `${c.x},${c.z}`));
+    return wallRunsOf((x, z) => set.has(`${x},${z}`), LOT_W, LOT_D,
+      (x, z, dx, dz) => x === door.x && z === door.z && dx === door.dx && dz === door.dz);
+  }, [cells, door.x, door.z, door.dx, door.dz]);
+  const wallMat = useMemo(() => mat('#f2ede6'), []);
+  const trimMat = useMemo(() => mat(r.color), [r.color]);
+  const floorMat = useMemo(() => mat(new THREE.Color(r.color).lerp(new THREE.Color('#ffffff'), 0.78)), [r.color]);
+  const sign = useTextTexture(r.name, r.color);
+  const built = r.status === 'open' ? 1 : Math.min(1, r.progress / (RIVALS.buildHours * 60));
+  // the shelf goes on the cell farthest from the door
+  const far = cells.reduce((a, c) => (Math.hypot(c.x - door.x, c.z - door.z) > Math.hypot(a.x - door.x, a.z - door.z) ? c : a), cells[0]);
+  const signAt = { x: door.x + 0.5 + door.dx * 0.55, z: door.z + 0.5 + door.dz * 0.55 };
+  return (
+    <group
+      onClick={(e) => {
+        if (!isClick(e)) return;
+        e.stopPropagation();
+        onRival(r.id);
+      }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}
+    >
+      {cells.map((c) => (
+        <Box key={`${c.x}-${c.z}`} material={r.status === 'open' ? floorMat : M.dirt}
+          position={[c.x + 0.5, 0.012, c.z + 0.5]} scale={[1, 0.02, 1]} />
+      ))}
+      <group scale={[1, Math.max(0.04, built), 1]}>
+        {runs.xRuns.map(([x0, x1, z]) => <WallX key={`x${x0}-${z}`} x0={x0} x1={x1} z={z} material={wallMat} trim={trimMat} />)}
+        {runs.zRuns.map(([z0, z1, x]) => <WallZ key={`z${z0}-${x}`} x={x} z0={z0} z1={z1} material={wallMat} trim={trimMat} />)}
+      </group>
+      {r.status === 'building' && cells.filter((c, i) => i % 3 === 0).map((c) => (
+        <group key={`s${c.x}-${c.z}`} position={[c.x + 0.5, 0, c.z + 0.5]}>
+          <Box material={M.scaffold} position={[-0.4, 0.75, -0.4]} scale={[0.05, 1.5, 0.05]} />
+          <Box material={M.scaffold} position={[0.4, 0.75, 0.4]} scale={[0.05, 1.5, 0.05]} />
+          <Box material={M.scaffold} position={[0, 1.2, 0]} scale={[1.1, 0.04, 0.04]} rotation={[0, Math.PI / 4, 0]} />
+        </group>
+      ))}
+      {r.status === 'open' && (
+        <>
+          <group position={[far.x + 0.5, 0, far.z + 0.5]}>
+            <Box material={M.wood} position={[0, 0.45, 0]} scale={[0.8, 0.9, 0.5]} />
+            {['white', 'pink', 'blue', 'brown'].map((col, i) => (
+              <Bear key={i} color={col} position={[-0.27 + i * 0.18, 0.92, 0]} scale={0.22} />
+            ))}
+          </group>
+          <mesh position={[signAt.x, WALL_H + 0.32, signAt.z]} rotation={[0, Math.atan2(door.dx, door.dz), 0]}>
+            <planeGeometry args={[1.8, 0.45]} />
+            <meshStandardMaterial map={sign} side={THREE.DoubleSide} />
+          </mesh>
+        </>
+      )}
+    </group>
+  );
+}
+
+/** The missile launcher on the grass left of the store. Click it to choose a target. */
+function Launcher({ onClick }) {
+  return (
+    <group position={[LAUNCHER_POS.x, 0, LAUNCHER_POS.z]}
+      onClick={(e) => { if (isClick(e)) { e.stopPropagation(); onClick(); } }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}>
+      <Box material={M.army} position={[0, 0.3, 0]} scale={[1.4, 0.35, 2.6]} />
+      {[-0.55, 0.55].map((x) => [-0.9, 0, 0.9].map((z) => (
+        <mesh key={`${x}${z}`} geometry={cylinder} material={M.tyre} position={[x, 0.18, z]} rotation={[0, 0, Math.PI / 2]} scale={[0.2, 0.2, 0.2]} />
+      )))}
+      <Box material={M.army} position={[0, 0.7, 1]} scale={[1.2, 0.5, 0.6]} />
+      <group position={[0, 0.55, -0.4]} rotation={[-0.9, 0, 0]}>
+        <Box material={M.metal} position={[0, 0, 0.9]} scale={[0.5, 0.1, 2]} />
+        <MissileBody position={[0, 0.25, 0.9]} />
+      </group>
+    </group>
+  );
+}
+
+/** A missile along +z: white body, red nose, fins. */
+function MissileBody(props) {
+  return (
+    <group {...props}>
+      <mesh geometry={cylinder} material={M.missile} rotation={[Math.PI / 2, 0, 0]} scale={[0.14, 1.6, 0.14]} castShadow />
+      <mesh material={M.nose} position={[0, 0, 0.95]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[0.14, 0.32, 16]} />
+      </mesh>
+      {[0, 1, 2, 3].map((i) => (
+        <Box key={i} material={M.nose} position={[Math.cos((i * Math.PI) / 2) * 0.16, Math.sin((i * Math.PI) / 2) * 0.16, -0.7]}
+          rotation={[0, 0, (i * Math.PI) / 2]} scale={[0.2, 0.02, 0.25]} />
+      ))}
+    </group>
+  );
+}
+
+const ARC_HEIGHT = 8; // low enough to stay in view
+function arcPoint(m, t) {
+  return new THREE.Vector3(
+    m.from.x + (m.to.x - m.from.x) * t,
+    1.2 + ARC_HEIGHT * 4 * t * (1 - t),
+    m.from.z + (m.to.z - m.from.z) * t,
+  );
+}
+
+/** A missile in flight, with a smoke trail. Moves every frame from the game's flight time. */
+function Missile({ m }) {
+  const ref = useRef();
+  const trail = useRef([]);
+  useFrame(() => {
+    const t = Math.min(m.t, 0.999);
+    const p = arcPoint(m, t);
+    const ahead = arcPoint(m, Math.min(1, t + 0.01));
+    const g = ref.current;
+    if (g) {
+      g.position.copy(p);
+      g.lookAt(ahead);
+    }
+    trail.current.forEach((puff, i) => {
+      if (!puff) return;
+      const tt = Math.max(0, t - (i + 1) * 0.025);
+      puff.position.copy(arcPoint(m, tt));
+      puff.scale.setScalar(0.18 + i * 0.07);
+    });
+  });
+  return (
+    <group>
+      <group ref={ref}><MissileBody /></group>
+      {Array.from({ length: 10 }, (_, i) => (
+        <mesh key={i} ref={(el) => { trail.current[i] = el; }} geometry={sphere} material={M.smoke} />
+      ))}
+    </group>
+  );
+}
+
+/** A blast: a fireball that grows and fades, smoke rising, and a flash of light. */
+function Explosion({ e }) {
+  const fire = useRef();
+  const smoke = useRef();
+  const light = useRef();
+  useFrame(() => {
+    const t = e.t;
+    if (fire.current) {
+      fire.current.scale.setScalar(0.5 + 4.5 * Math.sqrt(t));
+      fire.current.material.opacity = Math.max(0, 1 - t * 1.4);
+    }
+    if (smoke.current) {
+      smoke.current.scale.setScalar(1 + 5 * t);
+      smoke.current.position.y = 1 + 6 * t;
+      smoke.current.material.opacity = Math.max(0, 0.7 - t * 0.7);
+    }
+    if (light.current) light.current.intensity = Math.max(0, 80 * (1 - t * 2));
+  });
+  const fireMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, depthWrite: false }), []);
+  const smokeMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#555555', transparent: true, depthWrite: false }), []);
+  return (
+    <group position={[e.x, 0, e.z]}>
+      <mesh ref={fire} geometry={sphere} material={fireMat} position={[0, 0.8, 0]} />
+      <mesh ref={smoke} geometry={sphere} material={smokeMat} />
+      <pointLight ref={light} color="#ff9040" distance={30} position={[0, 3, 0]} />
+    </group>
+  );
+}
+
+/** Where a rival store stood: scorched ground and rubble, until the next day. */
+function Crater({ k }) {
+  return (
+    <group>
+      {k.cells.map((c, i) => (
+        <group key={`${c.x}-${c.z}`}>
+          <Box material={M.scorch} position={[c.x + 0.5, 0.008, c.z + 0.5]} scale={[1, 0.01, 1]} />
+          {i % 2 === 0 && (
+            <Box material={M.rubble} position={[c.x + 0.3 + (i % 3) * 0.2, 0.08, c.z + 0.6]} scale={[0.35, 0.16, 0.25]}
+              rotation={[0, i, 0.3]} />
+          )}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+// ---------- weather ----------
+
+const RAIN_DROPS = 1400;
+
+/** Rain: thin streaks falling over the whole area, reset at the top when they hit the ground. */
+function Rain() {
+  const ref = useRef();
+  const drops = useMemo(() => Array.from({ length: RAIN_DROPS }, () => ({
+    x: -12 + Math.random() * (LOT_W + 24),
+    z: -8 + Math.random() * (LOT_D + 22),
+    y: Math.random() * 14,
+    v: 11 + Math.random() * 4,
+  })), []);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const geometry = useMemo(() => new THREE.BoxGeometry(0.012, 0.42, 0.012), []);
+  const material = useMemo(() => new THREE.MeshBasicMaterial({ color: '#c8d8ea', transparent: true, opacity: 0.6 }), []);
+  useFrame((_, dt) => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const step = Math.min(dt, 0.05);
+    drops.forEach((d, i) => {
+      d.y -= d.v * step;
+      if (d.y < 0) d.y += 14;
+      dummy.position.set(d.x + d.y * 0.03, d.y, d.z);
+      dummy.rotation.z = 0.03;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+  return <instancedMesh ref={ref} args={[geometry, material, RAIN_DROPS]} frustumCulled={false} raycast={() => null} />;
+}
+
 // ---------- the whole scene ----------
 
 function Ticker({ game }) {
@@ -664,37 +1025,45 @@ function Ticker({ game }) {
   return null;
 }
 
-export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer }) {
+export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer, onBuyLand, onRival }) {
+  const raining = game.s.event?.key === 'rain';
   const { width, depth } = game.s;
   const [hoverCell, setHoverCell] = useState(null);
+  const [landHover, setLandHover] = useState(null);
+  const setLandHoverIfNew = useCallback((p) => {
+    setLandHover((old) => (old?.px === p?.px && old?.pz === p?.pz ? old : p));
+  }, []);
   useEffect(() => {
     if (!placing) setHoverCell(null);
+    else setLandHover(null);
   }, [placing]);
   const packages = game.arrivedPackages();
   const waiting = game.customerWaiting();
-  const target = useMemo(() => [width / 2, 0, depth / 2 - 0.5], [width, depth]);
+  // look at the starting store; the rest of the lot is a scroll or a drag away
+  const target = useMemo(() => [STORE_START_W / 2 + 1, 0, LOT_D - 3.5], []);
   const landKey = game.s.land.length;
 
   return (
     <Canvas
       shadows="percentage"
-      camera={{ position: [width / 2, 9.5, depth + 8.5], fov: 45, near: 0.1, far: 200 }}
+      camera={{ position: [STORE_START_W / 2 + 1, 10.5, LOT_D + 9], fov: 45, near: 0.1, far: 200 }}
       onPointerMissed={() => { document.body.style.cursor = ''; }}
     >
-      <color attach="background" args={['#cfe8f7']} />
-      <fog attach="fog" args={['#cfe8f7', 30, 70]} />
-      <hemisphereLight args={['#fff4e6', '#8fb07a', 0.9]} />
+      <color attach="background" args={[raining ? '#8c98a6' : '#cfe8f7']} />
+      <fog attach="fog" args={raining ? ['#8c98a6', 18, 55] : ['#cfe8f7', 30, 70]} />
+      <hemisphereLight args={[raining ? '#c9d2dc' : '#fff4e6', '#8fb07a', raining ? 0.75 : 0.9]} />
+      {raining && <Rain />}
       <directionalLight
-        position={[width / 2 + 6, 14, depth + 6]}
-        intensity={1.6}
+        position={[LOT_W / 2 + 6, 16, LOT_D + 6]}
+        intensity={raining ? 0.7 : 1.6}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-16}
-        shadow-camera-right={16}
-        shadow-camera-top={16}
-        shadow-camera-bottom={-16}
+        shadow-camera-left={-26}
+        shadow-camera-right={26}
+        shadow-camera-top={26}
+        shadow-camera-bottom={-26}
         shadow-camera-near={1}
-        shadow-camera-far={50}
+        shadow-camera-far={80}
         shadow-bias={-0.0005}
       />
       <OrbitControls
@@ -702,14 +1071,15 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
         enableDamping
         maxPolarAngle={1.35}
         minDistance={4}
-        maxDistance={32}
+        maxDistance={40}
         makeDefault
       />
       <Ticker game={game} />
 
       <Outside width={width} depth={depth} />
       <Floor game={game} width={width} depth={depth} landKey={landKey} placing={!!placing} onHover={setHoverCell}
-        onPlaceAt={onPlaceAt} />
+        onPlaceAt={onPlaceAt} onLandHover={setLandHoverIfNew} onBuyLand={onBuyLand} />
+      {!placing && <LandHover game={game} plot={landHover} />}
       <Walls game={game} width={width} depth={depth} landKey={landKey} />
       <StoreSign text={t('scene.sign')} game={game} depth={depth} landKey={landKey} />
       <group position={[0, 0, STORE_Z0]}>
@@ -723,7 +1093,16 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
           onOpen={onOpenFurniture} disabled={!!placing} />
       ))}
       {placing && <Ghost game={game} placing={placing} cell={hoverCell} />}
+      {placing?.type === 'baskets' && <DoorZone game={game} />}
       <Alarms game={game} />
+      {game.s.rivals.map((r) => <RivalStore key={r.id} game={game} r={r} onRival={onRival} />)}
+      {game.rt.craters.map((k) => <Crater key={k.id} k={k} />)}
+      {game.s.launcher && <Launcher onClick={() => onRival(null)} />}
+      {game.rt.missiles.map((m) => <Missile key={m.id} m={m} />)}
+      {game.rt.explosions.map((e) => <Explosion key={e.id} e={e} />)}
+      {game.rt.rivalPeople.map((p) => (
+        <Person key={p.id} who={p} shirt={p.shirt} skin="#e0ac69" carrying={null} />
+      ))}
       <Litter game={game} items={game.s.litter} />
       <People game={game} />
     </Canvas>

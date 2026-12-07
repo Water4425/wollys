@@ -14,18 +14,20 @@ export const DELIVERY_MINUTES = 60; // packages arrive one game hour after order
 
 /**
  * The lot is LOT_W × LOT_D cells, split into PLOT × PLOT plots of land. The street is in front
- * (z = LOT_D). Your home takes the back-left corner (HOME_PLOTS); the starting store is the
- * front-left STORE_START_W × STORE_START_D cells. Any plot that touches the store can be bought.
+ * (z = LOT_D). The starting store is the front-left STORE_START_W × STORE_START_D cells with your
+ * home right behind it. Every other plot can be bought; one that does not touch the store yet is
+ * bought together with the plots that connect it.
  */
-export const LOT_W = 16;
-export const LOT_D = 10;
+export const LOT_W = 24;
+export const LOT_D = 16;
 export const PLOT = 2;
 export const STORE_START_W = 8;
 export const STORE_START_D = 6;
 /** The store's back edge at the start; the home is behind it (z < STORE_Z0). */
 export const STORE_Z0 = LOT_D - STORE_START_D;
-/** The back-left cells kept for the home: x < HOME_W, z < STORE_Z0. */
+/** The cells kept for the home: x < HOME_W, STORE_Z0 - HOME_D <= z < STORE_Z0. */
 export const HOME_W = 6;
+export const HOME_D = 4;
 export const DOOR_X = 3;
 /** Land price: base + step × plots bought so far. */
 export const LAND = { base: 700, step: 120 };
@@ -67,7 +69,9 @@ export const FURNITURE = {
   table: { price: 220, w: 2, d: 2, slots: 6, power: 3, appeal: 0.05 },
   plant: { price: 35, w: 1, d: 1, slots: 0, power: 0, appeal: 0.03 },
   // a security gate: a shoplifter who walks past it sets off the alarm
-  checkpoint: { price: 400, w: 1, d: 1, slots: 0, power: 6, appeal: 0 },
+  // walkThrough: people walk through it, so it can stand in the doorway
+  checkpoint: { price: 400, w: 1, d: 1, slots: 0, power: 6, appeal: 0, walkThrough: true },
+  baskets: { price: 150, w: 1, d: 1, slots: 0, power: 0, appeal: 0 },
 };
 export const FURNITURE_KEYS = Object.keys(FURNITURE);
 export const MAX_APPEAL = 0.25;
@@ -87,6 +91,29 @@ export const EMPLOYEES = {
  * sets off the alarm: with a guard on duty they are always caught; without one, they drop
  * the bears with chance alarmDrop. Caught or dropped bears go back to the stockroom.
  */
+/**
+ * Shopping baskets: a stand of them must be within `range` of the door. A customer who walks in
+ * takes one with chance `take` and then wants 1–5 bears (`counts[i]`: chance of wanting i + 1).
+ * Without a basket a customer buys one bear.
+ */
+export const BASKETS = { range: 3, take: 0.85, max: 5, counts: [0.25, 0.25, 0.2, 0.17, 0.13] };
+
+/**
+ * Rival bear stores (computer players). From day `firstDay` one may come each morning (`chancePerDay`,
+ * at most `max`); it takes `buildHours` to build. An open rival takes `share` of your customers,
+ * `sharePerPlot` more for every extra plot (at most `maxShare`), and buys a plot with `growChance`
+ * a morning.
+ */
+export const RIVALS = {
+  firstDay: 5, chancePerDay: 0.2, max: 2, buildHours: 5,
+  share: 0.07, sharePerPlot: 0.015, maxShare: 0.15, growChance: 0.15,
+  names: ['Fluffy Mart', 'Teddy Town', 'Bear Bazaar', 'Cuddle Corner', 'Plush Palace', 'Grizzly Goods'],
+  colors: ['#3f7fbf', '#7a4fb0', '#2f9e6e', '#d1782a', '#b23a48', '#4a5560'],
+};
+
+/** The missile launcher: bought once, then each launch costs `launchCost`. Times are game minutes. */
+export const ICBM = { launcherPrice: 25000, launchCost: 10000, flightMinutes: 9, blastMinutes: 5, reputation: 4 };
+
 export const THEFT = {
   base: 0.05,
   perPlot: 0.005,

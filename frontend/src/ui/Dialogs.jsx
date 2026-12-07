@@ -1,5 +1,97 @@
+import { useEffect } from 'react';
+import { COSTS, ICBM, PLOT, RIVALS } from '../game/catalog.js';
 import { useI18n } from '../i18n.jsx';
 import Modal from './Modal.jsx';
+
+/** One rival store: what it is doing, and the launch button. */
+function RivalRow({ game, r }) {
+  const { t, money } = useI18n();
+  const flying = game.rt.missiles.some((m) => m.rivalId === r.id);
+  const share = Math.round(Math.min(RIVALS.maxShare, RIVALS.share + RIVALS.sharePerPlot * (r.plots.length - 2)) * 100);
+  return (
+    <div className="rival-row">
+      <div>
+        <strong style={{ color: r.color }}>🏪 {r.name}</strong>
+        <div className="muted small-text">
+          {r.status === 'open'
+            ? t('rival.open', { share })
+            : t('rival.building', { pct: Math.floor((r.progress / (RIVALS.buildHours * 60)) * 100) })}
+          {' · '}{t('rival.plots', { n: r.plots.length })}
+        </div>
+      </div>
+      {game.s.launcher && (
+        <button className="btn danger small" disabled={flying || game.s.cash < ICBM.launchCost || !game.isOpen}
+          onClick={() => game.launchMissile(r.id)}>
+          {flying ? `🚀 ${t('rival.inFlight')}` : `🚀 ${t('rival.launch', { price: money(ICBM.launchCost) })}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The rival stores, the launcher and the launch buttons (rivalId: show that one first). */
+export function RivalsPanel({ game, rivalId = null }) {
+  const { t, money } = useI18n();
+  const rivals = [...game.s.rivals].sort((a, b) => (a.id === rivalId ? -1 : b.id === rivalId ? 1 : 0));
+  return (
+    <>
+      {rivals.length === 0 && <p className="muted">{t('rival.none')}</p>}
+      {rivals.map((r) => <RivalRow key={r.id} game={game} r={r} />)}
+      {game.s.launcher ? (
+        <p className="muted small-text">{t('rival.warn', { rep: ICBM.reputation })}</p>
+      ) : (
+        <div className="rival-launcher">
+          <p className="muted">{t('rival.noLauncher', { price: money(ICBM.launcherPrice), launch: money(ICBM.launchCost) })}</p>
+          <button className="btn" disabled={game.s.cash < ICBM.launcherPrice || !game.isOpen} onClick={() => game.buyLauncher()}>
+            🚀 {t('rival.buyLauncher', { price: money(ICBM.launcherPrice) })}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function RivalDialog({ game, rivalId, onClose }) {
+  const { t } = useI18n();
+  return (
+    <Modal title={`🚀 ${t('rival.title')}`} onClose={onClose} className="rivals"
+      footer={<button className="btn wide" onClick={onClose}>{t('land.cancel')}</button>}>
+      <RivalsPanel game={game} rivalId={rivalId} />
+    </Modal>
+  );
+}
+
+/** Confirm buying a plot of land (with the plots that connect it to the store). */
+export function BuyLand({ game, plot, onClose }) {
+  const { t, money } = useI18n();
+  const offer = game.landOffer(plot.px, plot.pz);
+  useEffect(() => {
+    if (!offer) onClose(); // bought or no longer for sale
+  }, [offer, onClose]);
+  if (!offer) return null;
+  const n = offer.plots.length;
+  const afford = offer.cost <= game.s.cash;
+  const buy = () => {
+    if (game.buyLand(plot.px, plot.pz)) onClose();
+  };
+  return (
+    <Modal title={`🌱 ${t('land.confirmTitle')}`} onClose={onClose} className="buy-land"
+      footer={(
+        <div className="row">
+          <button className="btn ghost" onClick={onClose}>{t('land.cancel')}</button>
+          <button className="btn primary" onClick={buy} disabled={!afford || !game.isOpen} autoFocus>
+            {t('land.confirmBuy', { price: money(offer.cost) })}
+          </button>
+        </div>
+      )}>
+      <p>{t('land.confirmSize', { plots: n, m2: n * PLOT * PLOT })}</p>
+      {n > 1 && <p className="muted">{t('land.connect', { n: n - 1 })}</p>}
+      <p className="muted small-text">{t('land.rentNote', { rent: money(COSTS.rentPerPlot * n) })}</p>
+      {!afford && <p className="neg">{t('land.noCash', { cash: money(game.s.cash) })}</p>}
+      {!game.isOpen && <p className="neg">{t('toast.closed')}</p>}
+    </Modal>
+  );
+}
 
 function Row({ label, value, strong, className = '' }) {
   return (

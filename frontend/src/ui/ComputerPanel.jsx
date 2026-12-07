@@ -5,6 +5,7 @@ import {
 } from '../game/catalog.js';
 import { weekday } from '../game/engine.js';
 import { PriceRow } from './ShelfPanel.jsx';
+import { RivalsPanel } from './Dialogs.jsx';
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 import { arrivalTime, clock } from './format.js';
@@ -220,10 +221,10 @@ function GoalsTab({ game }) {
   );
 }
 
-const PLOT_ICON = { owned: '🏬', home: '🏠', buyable: '➕', far: '' };
+const PLOT_ICON = { owned: '🏬', home: '🏠', buyable: '', rival: '🏪' };
 
 /** A map of the lot: click a plot next to the store to buy it. */
-function StoreTab({ game }) {
+function StoreTab({ game, onBuyLand }) {
   const { t, money } = useI18n();
   const price = game.landPrice();
   const cells = game.s.land.length * PLOT * PLOT;
@@ -235,9 +236,10 @@ function StoreTab({ game }) {
       <div className="land-map" style={{ gridTemplateColumns: `repeat(${rows[0].length}, 1fr)` }}>
         {rows.flat().map((p) => (
           <button key={`${p.px}-${p.pz}`} className={`plot ${p.status}`}
-            disabled={p.status !== 'buyable' || price > game.s.cash}
-            title={p.status === 'buyable' ? t('land.buy', { price: money(price) }) : t(`land.${p.status}`)}
-            onClick={() => game.buyLand(p.px, p.pz)}>
+            style={p.status === 'rival' ? { background: game.rivalOfPlot(p.pz * rows[0].length + p.px)?.color } : undefined}
+            disabled={p.status !== 'buyable'}
+            title={p.status === 'rival' ? game.rivalOfPlot(p.pz * rows[0].length + p.px)?.name : t(`land.${p.status}`)}
+            onClick={() => onBuyLand({ px: p.px, pz: p.pz })}>
             {PLOT_ICON[p.status]}
           </button>
         ))}
@@ -245,6 +247,8 @@ function StoreTab({ game }) {
       </div>
       <p>{t('land.price', { price: money(price) })}</p>
       <p className="muted small-text">{t('land.costs')}</p>
+      <h3>🏪 {t('rival.title')}</h3>
+      <RivalsPanel game={game} />
     </>
   );
 }
@@ -383,7 +387,7 @@ function FinanceTab({ game }) {
   );
 }
 
-export default function ComputerPanel({ game, onClose }) {
+export default function ComputerPanel({ game, onClose, onBuyLand }) {
   const { t, money } = useI18n();
   const [tab, setTab] = useState('bears');
   const Tab = {
@@ -402,7 +406,7 @@ export default function ComputerPanel({ game, onClose }) {
           </button>
         ))}
       </div>
-      <div className="tab-body"><Tab game={game} /></div>
+      <div className="tab-body"><Tab game={game} onBuyLand={onBuyLand} /></div>
     </Modal>
   );
 }

@@ -9,7 +9,7 @@ const strategy = process.argv[3] ?? 'normal';
 const weeks = 6;
 for (const seed of [1, 2, 3]) {
   const g = new Game(null, { random: seeded(seed) });
-  const spots = [[5,5],[3,5],[6,7],[3,7],[5,7],[7,5],[2,4],[4,4]]; // on the starting store (z 4..9)
+  const spots = [[5,11],[3,11],[6,13],[3,13],[5,13],[7,11],[2,10],[4,10]]; // on the starting store (z 10..15)
   let placed = 0;
   const out = [];
   const servePlayer = strategy !== 'cashier';
