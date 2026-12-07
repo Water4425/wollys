@@ -14,6 +14,18 @@ the register, hire staff and expand. Every Sunday evening the rent, electricity 
 - Java 25 and Maven 3.9+
 - Node.js 20.19+ (or 22.12+) and npm
 
+## Quick start
+
+```sh
+./run.sh              # build everything and start the game on http://localhost:8080
+./run.sh --no-build   # start again without rebuilding
+./run.sh dev          # backend + Vite dev server with hot reload on http://localhost:5173
+./run.sh test         # run all tests
+```
+
+The script checks for Java 25, Maven and Node.js, installs the frontend packages the first
+time, and stops both servers on Ctrl+C in dev mode. The sections below do the same steps by hand.
+
 ## Development
 
 Run the backend and the Vite dev server side by side:
