@@ -37,6 +37,10 @@ const M = {
   leaf: mat('#4f9a55'),
   leafLight: mat('#6dbb6a'),
   staffShirt: mat('#e05780'),
+  guardShirt: mat('#26324a'),
+  cleanerShirt: mat('#3f9b7a'),
+  paper: mat('#f4f1e8'),
+  wrapper: mat('#e9a23b'),
   pants: mat('#3b4252'),
   hair: mat('#4a3426'),
   tableTop: mat('#f6e7d8'),
@@ -236,7 +240,11 @@ function StoreSign({ text, width, depth }) {
     g.lineWidth = 14;
     g.strokeRect(10, 10, 1004, 172);
     g.fillStyle = '#c2185b';
-    g.font = 'bold 104px "Trebuchet MS", "Comic Sans MS", system-ui, sans-serif';
+    // shrink the font until the text fits inside the frame (longer in some languages)
+    let size = 104;
+    const font = (px) => `bold ${px}px "Trebuchet MS", "Comic Sans MS", system-ui, sans-serif`;
+    g.font = font(size);
+    while (size > 40 && g.measureText(`🧸 ${text}`).width > 940) g.font = font(--size);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(`🧸 ${text}`, 512, 100);
@@ -470,7 +478,7 @@ function Ghost({ game, placing, cell }) {
 
 // ---------- people ----------
 
-function Person({ who, shirt, skin, carrying }) {
+function Person({ who, shirt, skin, carrying, cap = false }) {
   const ref = useRef();
   const legs = useRef([]);
   const last = useRef({ x: who.x, z: who.z, phase: 0 });
@@ -499,9 +507,40 @@ function Person({ who, shirt, skin, carrying }) {
       <mesh geometry={cylinder} material={shirtMat} position={[0, 0.8, 0]} scale={[0.2, 0.6, 0.15]} castShadow />
       <mesh geometry={sphere} material={skinMat} position={[0, 1.26, 0]} scale={0.17} castShadow />
       <mesh geometry={sphere} material={M.hair} position={[0, 1.33, -0.03]} scale={[0.175, 0.12, 0.17]} />
+      {cap && (
+        <>
+          <mesh geometry={cylinder} material={M.guardShirt} position={[0, 1.42, 0]} scale={[0.18, 0.08, 0.18]} />
+          <Box material={M.guardShirt} position={[0, 1.39, 0.15]} scale={[0.2, 0.02, 0.12]} />
+        </>
+      )}
       {carrying && <Bear color={carrying} position={[0, 0.72, 0.2]} scale={0.3} />}
     </group>
   );
+}
+
+const STAFF_SHIRT = { guard: M.guardShirt, cleaner: M.cleanerShirt };
+
+/** Litter on the floor: click a piece to clean it up. */
+function Litter({ game, items }) {
+  return items.map((l, i) => (
+    <group
+      key={l.id}
+      position={[l.x, 0.04, l.z]}
+      rotation={[0, l.rot ?? 0, 0]}
+      onClick={(e) => {
+        if (!isClick(e)) return;
+        e.stopPropagation();
+        game.cleanLitter(l.id);
+      }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}
+    >
+      <mesh geometry={sphere} material={i % 2 ? M.wrapper : M.paper} scale={[0.09, 0.05, 0.07]} castShadow />
+      <mesh geometry={sphere} material={M.paper} position={[0.07, 0, 0.03]} scale={[0.05, 0.04, 0.04]} />
+      {/* an invisible, bigger target so small pieces are easy to click */}
+      <mesh geometry={box} scale={[0.45, 0.2, 0.45]} visible={false} />
+    </group>
+  ));
 }
 
 function People({ game }) {
@@ -511,7 +550,8 @@ function People({ game }) {
         <Person key={`c${c.id}`} who={c} shirt={c.shirt} skin={c.skin} carrying={c.carrying} />
       ))}
       {game.rt.staff.map((st) => (
-        <Person key={`s${st.id}`} who={st} shirt={M.staffShirt} skin="#f1c27d" carrying={null} />
+        <Person key={`s${st.id}`} who={st} shirt={STAFF_SHIRT[st.role] ?? M.staffShirt} skin="#f1c27d"
+          carrying={null} cap={st.role === 'guard'} />
       ))}
     </>
   );
@@ -579,6 +619,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
           onOpen={onOpenFurniture} disabled={!!placing} />
       ))}
       {placing && <Ghost game={game} placing={placing} cell={hoverCell} />}
+      <Litter game={game} items={game.s.litter} />
       <People game={game} />
     </Canvas>
   );

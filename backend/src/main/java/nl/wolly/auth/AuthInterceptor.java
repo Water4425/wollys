@@ -14,13 +14,20 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *   <li>CSRF guard: every state-changing API request must carry the {@code X-Wolly} header.
  *       Browsers cannot add custom headers to cross-site requests without a CORS preflight,
  *       which this server never approves. (The session cookie is also SameSite=Strict.)</li>
- *   <li>Requires a logged-in session for everything outside {@code /api/auth/}.</li>
+ *   <li>Requires a logged-in session of an existing account for everything outside {@code /api/auth/}.</li>
+ *   <li>Only the Administrator may use {@code /api/admin/}.</li>
  * </ul>
  */
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
     public static final String SESSION_USER_ID = "wolly.userId";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
+
+    private final UserRepository users;
+
+    public AuthInterceptor(UserRepository users) {
+        this.users = users;
+    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -29,8 +36,16 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if (path.startsWith("/api/auth/")) return true;
-        if (currentUserId(request) == null) {
+        Long userId = currentUserId(request);
+        // the account may have been deleted by the Administrator since this session started
+        User user = userId == null ? null : users.findById(userId).orElse(null);
+        if (user == null) {
+            HttpSession session = request.getSession(false);
+            if (session != null) session.invalidate();
             throw new ApiException(HttpStatus.UNAUTHORIZED, "NOT_LOGGED_IN");
+        }
+        if (path.startsWith("/api/admin/") && !user.isAdmin()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "ADMIN_ONLY");
         }
         return true;
     }

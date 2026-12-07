@@ -10,7 +10,9 @@ import nl.wolly.auth.AuthDtos.TotpCodeRequest;
 import nl.wolly.auth.AuthDtos.TotpDisableRequest;
 import nl.wolly.auth.AuthDtos.TotpSetupView;
 import nl.wolly.auth.AuthDtos.UserView;
+import nl.wolly.admin.InviteService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,10 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
     private final AuthService auth;
     private final WollyProperties props;
+    private final InviteService invites;
 
-    public AuthController(AuthService auth, WollyProperties props) {
+    public AuthController(AuthService auth, WollyProperties props, InviteService invites) {
         this.auth = auth;
         this.props = props;
+        this.invites = invites;
     }
 
     @GetMapping("/policy")
@@ -34,7 +38,7 @@ public class AuthController {
 
     @PostMapping("/register")
     public UserView register(@RequestBody RegisterRequest req, HttpServletRequest http) {
-        User user = auth.register(req.username(), req.password());
+        User user = auth.register(req.username(), req.password(), req.invite());
         startSession(http, user);
         return UserView.of(user);
     }
@@ -51,6 +55,12 @@ public class AuthController {
         HttpSession session = http.getSession(false);
         if (session != null) session.invalidate();
         return Map.of("ok", true);
+    }
+
+    /** Lets the login page know whether an invite link can still be used. */
+    @GetMapping("/invite/{token}")
+    public AuthDtos.InviteCheck invite(@PathVariable String token) {
+        return invites.check(token);
     }
 
     @GetMapping("/me")

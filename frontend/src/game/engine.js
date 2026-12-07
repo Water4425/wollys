@@ -7,15 +7,23 @@ import {
   BANKRUPT_LIMIT, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
   DELIVERY_MINUTES, DEPTH, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, EXPANSIONS, EXPANSION_WIDTH, FURNITURE,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
-  QUEUE_PATIENCE, START_CASH, START_REPUTATION, START_WIDTH, WALK_SPEED,
+  QUEUE_PATIENCE, START_CASH, START_REPUTATION, START_WIDTH, THEFT, WALK_SPEED,
+  DAILY_EVENTS, GOALS, LITTER, LOANS, MARKETING, SPECIAL_ORDERS,
 } from './catalog.js';
 
 export const SAVE_VERSION = 1;
 const round2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+function emptyTotals() {
+  return { sales: 0, revenue: 0, caught: 0, ordersDone: 0 };
+}
+
 function emptyStats() {
-  return { revenue: 0, cogs: 0, sales: 0, customers: 0, noStock: 0, tooExpensive: 0, walkedOut: 0 };
+  return {
+    revenue: 0, cogs: 0, sales: 0, customers: 0, noStock: 0, tooExpensive: 0, walkedOut: 0,
+    stolen: 0, stolenValue: 0, caught: 0,
+  };
 }
 
 export function newState() {
@@ -44,6 +52,13 @@ export function newState() {
     summary: null,
     gameOver: false,
     nextId: 1,
+    event: null, // today's special event: {key, color?}
+    campaigns: [], // running ads: {type, untilDay}
+    specialOrders: [], // {id, color, qty, reward, dueDay, offerUntil, status: 'offer' | 'accepted'}
+    litter: [], // {id, x, z}
+    loan: 0,
+    goalsDone: [],
+    totals: emptyTotals(), // lifetime numbers, for goals
   };
 }
 
@@ -56,6 +71,7 @@ function migrate(saved) {
   };
   s.dayStats = { ...emptyStats(), ...(saved.dayStats ?? {}) };
   s.weekStats = { ...emptyStats(), ...(saved.weekStats ?? {}) };
+  s.totals = { ...emptyTotals(), ...(saved.totals ?? {}) };
   for (const f of s.furniture) {
     f.prices ??= {};
     f.rev ??= 0;
@@ -276,7 +292,11 @@ export class Game {
       + COSTS.electricityPerEmployee * s.employees.length;
     for (const f of s.furniture) power += FURNITURE[f.type].power;
     const wages = s.employees.reduce((sum, e) => sum + EMPLOYEES[e.role].wage, 0);
-    return { rent: round2(rent), electricity: round2(power), wages: round2(wages), total: round2(rent + power + wages) };
+    const interest = round2(s.loan * LOANS.weeklyRate);
+    return {
+      rent: round2(rent), electricity: round2(power), wages: round2(wages), interest,
+      total: round2(rent + power + wages + interest),
+    };
   }
 
   priceOf(f, color) {
@@ -287,7 +307,13 @@ export class Game {
 
   bearBoxPrice(color, qty) {
     const box = BEAR_BOXES.find((b) => b.qty === qty);
-    return round2(BEAR_COLORS[color].cost * qty * (1 - (box?.discount ?? 0)));
+    return round2(BEAR_COLORS[color].cost * qty * (1 - (box?.discount ?? 0)) * (1 - this.saleDiscount(color)));
+  }
+
+  /** Today's supplier discount on a colour (0 when there is no sale). */
+  saleDiscount(color) {
+    const e = this.s.event;
+    return e?.key === 'sale' && e.color === color ? DAILY_EVENTS.sale.discount : 0;
   }
 
   orderBears(color, qty) {
@@ -367,7 +393,7 @@ export class Game {
     for (const c of f.slots) if (c) this.s.inventory.bears[c]++;
     this.s.furniture = this.s.furniture.filter((x) => x !== f);
     this.s.inventory.furniture[f.type]++;
-    for (const c of this.rt.customers) if (c.target === id && c.state !== 'queue') this.leave(c);
+    for (const c of this.rt.customers) if (c.target === id && c.state !== 'queue' && c.state !== 'steal') this.leave(c);
     this.rerouteAll();
     this.changed();
     return true;
@@ -501,6 +527,196 @@ export class Game {
     return true;
   }
 
+  // ---------- marketing ----------
+
+  activeCampaigns() {
+    return this.s.campaigns.filter((c) => c.untilDay >= this.s.day);
+  }
+
+  /** Extra share of customers from running ads (0.3 = +30%). */
+  marketingBoost() {
+    return this.activeCampaigns().reduce((sum, c) => sum + MARKETING[c.type].boost, 0);
+  }
+
+  startCampaign(type) {
+    const def = MARKETING[type];
+    if (!def) return false;
+    if (!this.isOpen) {
+      this.notify('toast.closed', {}, 'bad');
+      return false;
+    }
+    if (this.activeCampaigns().some((c) => c.type === type)) return false;
+    if (this.s.cash < def.price) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = round2(this.s.cash - def.price);
+    this.s.campaigns = [...this.activeCampaigns(), { type, untilDay: this.s.day + def.days - 1 }];
+    this.log('ledger.marketing', -def.price, { type });
+    this.notify('toast.campaign', { type });
+    this.changed();
+    return true;
+  }
+
+  // ---------- special orders ----------
+
+  offerSpecialOrder() {
+    const so = SPECIAL_ORDERS;
+    const color = this.pickWantedColor(false);
+    const qty = so.sizes[Math.floor(this.random() * so.sizes.length)];
+    const reward = Math.round((qty * BEAR_COLORS[color].suggested * so.premium) / 5) * 5;
+    const dueDay = this.s.day + so.minDays + Math.floor(this.random() * (so.maxDays - so.minDays + 1));
+    const order = { id: this.s.nextId++, color, qty, reward, dueDay, offerUntil: this.s.day + so.offerDays - 1, status: 'offer' };
+    this.s.specialOrders.push(order);
+    this.notify('toast.newOrder', { qty, color });
+    return order;
+  }
+
+  findOrder(id) {
+    return this.s.specialOrders.find((o) => o.id === id);
+  }
+
+  acceptOrder(id) {
+    const o = this.findOrder(id);
+    if (!o || o.status !== 'offer') return false;
+    o.status = 'accepted';
+    this.changed();
+    return true;
+  }
+
+  declineOrder(id) {
+    const o = this.findOrder(id);
+    if (!o || o.status !== 'offer') return false;
+    this.s.specialOrders = this.s.specialOrders.filter((x) => x !== o);
+    this.changed();
+    return true;
+  }
+
+  /** Hand over an accepted order from the stockroom. */
+  deliverOrder(id) {
+    const o = this.findOrder(id);
+    const s = this.s;
+    if (!o || o.status !== 'accepted' || !this.isOpen || s.inventory.bears[o.color] < o.qty) return false;
+    s.inventory.bears[o.color] -= o.qty;
+    s.cash = round2(s.cash + o.reward);
+    const cogs = BEAR_COLORS[o.color].cost * o.qty;
+    for (const st of [s.dayStats, s.weekStats]) {
+      st.revenue = round2(st.revenue + o.reward);
+      st.cogs = round2(st.cogs + cogs);
+      st.sales += o.qty;
+    }
+    s.totals.sales += o.qty;
+    s.totals.revenue = round2(s.totals.revenue + o.reward);
+    s.totals.ordersDone++;
+    s.reputation = clamp(s.reputation + 2, 0, 100);
+    s.specialOrders = s.specialOrders.filter((x) => x !== o);
+    this.log('ledger.specialOrder', o.reward, { qty: o.qty, key: o.color });
+    this.notify('toast.orderDone', { reward: o.reward });
+    this.checkGoals();
+    this.changed();
+    return true;
+  }
+
+  /** Morning bookkeeping: drop old offers, fail overdue orders, maybe offer a new one. */
+  updateSpecialOrders() {
+    const s = this.s;
+    const keep = [];
+    for (const o of s.specialOrders) {
+      if (o.status === 'offer' && o.offerUntil < s.day) continue;
+      if (o.status === 'accepted' && o.dueDay < s.day) {
+        s.reputation = clamp(s.reputation - SPECIAL_ORDERS.failReputation, 0, 100);
+        this.notify('toast.orderFailed', { qty: o.qty, color: o.color }, 'bad');
+        continue;
+      }
+      keep.push(o);
+    }
+    s.specialOrders = keep;
+    if (keep.length < SPECIAL_ORDERS.maxOpen && this.random() < SPECIAL_ORDERS.chance) this.offerSpecialOrder();
+  }
+
+  // ---------- litter ----------
+
+  /** Share of customers lost to a dirty store (0..maxPenalty). */
+  litterPenalty() {
+    return Math.min(LITTER.maxPenalty, this.s.litter.length * LITTER.customerPenalty);
+  }
+
+  dropLitter(c) {
+    const s = this.s;
+    if (c.z >= s.depth || s.litter.length >= LITTER.max || this.random() >= LITTER.chance) return;
+    const x = clamp(Math.floor(c.x), 0, s.width - 1);
+    const z = clamp(Math.floor(c.z), 0, s.depth - 1);
+    if (this.blockedGrid()[z * s.width + x]) return;
+    s.litter.push({ id: s.nextId++, x: x + 0.2 + this.random() * 0.6, z: z + 0.2 + this.random() * 0.6, rot: this.random() * 6.28 });
+    this.dirty = true;
+  }
+
+  cleanLitter(id) {
+    const before = this.s.litter.length;
+    this.s.litter = this.s.litter.filter((l) => l.id !== id);
+    if (this.s.litter.length === before) return false;
+    this.changed();
+    return true;
+  }
+
+  // ---------- bank ----------
+
+  borrow(amount) {
+    if (!LOANS.amounts.includes(amount) || this.s.loan + amount > LOANS.max || !this.isOpen) return false;
+    this.s.loan += amount;
+    this.s.cash = round2(this.s.cash + amount);
+    this.log('ledger.loan', amount);
+    this.changed();
+    return true;
+  }
+
+  /** Pay back as much of `amount` as the loan and the cash allow. Returns what was paid. */
+  repay(amount) {
+    const n = round2(Math.min(Number(amount) || 0, this.s.loan, this.s.cash));
+    if (n <= 0) return 0;
+    this.s.loan = round2(this.s.loan - n);
+    this.s.cash = round2(this.s.cash - n);
+    this.log('ledger.repay', -n);
+    this.changed();
+    return n;
+  }
+
+  // ---------- goals ----------
+
+  goalProgress(goal) {
+    const s = this.s;
+    switch (goal.kind) {
+      case 'sales': return s.totals.sales;
+      case 'reputation': return Math.floor(s.reputation);
+      case 'orders': return s.totals.ordersDone;
+      case 'staff': return s.employees.length;
+      case 'caught': return s.totals.caught;
+      case 'expansions': return s.expansions;
+      case 'weekProfit': return Math.max(0, ...s.reports.map((r) => r.profit));
+      default: return 0;
+    }
+  }
+
+  checkGoals() {
+    for (const g of GOALS) {
+      if (this.s.goalsDone.includes(g.id) || this.goalProgress(g) < g.target) continue;
+      this.s.goalsDone.push(g.id);
+      this.s.cash = round2(this.s.cash + g.reward);
+      this.log('ledger.goal', g.reward, { goal: g.id });
+      this.notify('toast.goal', { goal: g.id, reward: g.reward });
+      this.dirty = true;
+    }
+  }
+
+  hasGuard() {
+    return this.s.employees.some((e) => e.role === 'guard');
+  }
+
+  /** Chance that a new customer is a shoplifter. */
+  theftChance() {
+    return THEFT.base + THEFT.perExpansion * this.s.expansions;
+  }
+
   hasCashier() {
     return this.s.employees.some((e) => e.role === 'cashier');
   }
@@ -539,6 +755,7 @@ export class Game {
     this.emitTimer += realSeconds;
     if (this.emitTimer > 0.12) {
       this.emitTimer = 0;
+      if (this.isOpen) this.checkGoals();
       this.emit();
     }
   }
@@ -551,15 +768,21 @@ export class Game {
     const display = shown === 0 ? 0.25 : Math.min(1.3, 0.5 + shown / 30);
     const repMul = 0.5 + this.s.reputation / 100;
     const size = 1 + 0.08 * this.s.expansions;
-    const perHour = PEAK_CUSTOMERS_PER_HOUR * curve * display * repMul * size * (1 + this.appeal());
+    const event = DAILY_EVENTS[this.s.event?.key]?.customers ?? 1;
+    const perHour = PEAK_CUSTOMERS_PER_HOUR * curve * display * repMul * size * (1 + this.appeal())
+      * event * (1 + this.marketingBoost()) * (1 - this.litterPenalty());
     if (this.random() < (perHour / 60) * dt) this.spawnCustomer();
   }
 
-  pickWantedColor() {
-    if (this.random() < 0.15) return null; // happy with any Wolly
-    let r = this.random();
+  /** A colour weighted by demand (and today's trend). `allowAny`: sometimes any Wolly will do (null). */
+  pickWantedColor(allowAny = true) {
+    if (allowAny && this.random() < 0.15) return null; // happy with any Wolly
+    const e = this.s.event;
+    const weight = (k) => BEAR_COLORS[k].demand * (e?.key === 'trend' && e.color === k ? DAILY_EVENTS.trend.demandMul : 1);
+    const total = BEAR_KEYS.reduce((sum, k) => sum + weight(k), 0);
+    let r = this.random() * total;
     for (const k of BEAR_KEYS) {
-      r -= BEAR_COLORS[k].demand;
+      r -= weight(k);
       if (r <= 0) return k;
     }
     return 'white';
@@ -577,7 +800,9 @@ export class Game {
       path: [],
       state: 'enter',
       want: this.pickWantedColor(),
-      budget: 0.85 + this.random() * 0.6,
+      budget: (0.85 + this.random() * 0.6) * (this.s.event?.key === 'payday' ? DAILY_EVENTS.payday.budget : 1),
+      thief: this.random() < this.theftChance(),
+      stolen: [],
       flexible: this.random() < 0.5,
       target: null,
       carrying: null,
@@ -688,6 +913,9 @@ export class Game {
         }
         break;
       }
+      case 'steal':
+        if (this.move(c, dt)) this.resolveTheft(c);
+        break;
       case 'pay':
         c.timer -= dt;
         if (c.timer <= 0) this.completeSale(c);
@@ -703,6 +931,10 @@ export class Game {
   decide(c) {
     const f = this.findFurniture(c.target);
     const present = f ? f.slots.filter(Boolean) : [];
+    if (c.thief && present.length) {
+      this.steal(c, f);
+      return;
+    }
     let color = null;
     if (c.want && present.includes(c.want)) color = c.want;
     else if ((!c.want || c.flexible) && present.length) {
@@ -735,6 +967,53 @@ export class Game {
     this.dirty = true;
   }
 
+  /** A shoplifter grabs one or more bears (their favourite first) and makes for the door. */
+  steal(c, f) {
+    const n = 1 + Math.floor(this.random() * THEFT.maxBears);
+    for (let i = 0; i < n; i++) {
+      const present = f.slots.filter(Boolean);
+      if (!present.length) break;
+      const color = c.want && present.includes(c.want) ? c.want : present[Math.floor(this.random() * present.length)];
+      f.slots[f.slots.indexOf(color)] = null;
+      c.stolen.push(color);
+    }
+    f.rev++;
+    c.carrying = c.stolen[0];
+    c.state = 'steal';
+    this.routeToDoor(c);
+    this.dirty = true;
+  }
+
+  routeToDoor(c) {
+    const L = this.layout;
+    const inside = this.findPath({ x: c.x, z: c.z }, (x, z) => x === L.door.x && z === L.door.z) ?? [L.door];
+    c.path = [...inside.map(center), L.outsideDoor];
+  }
+
+  /** The shoplifter reaches the door: caught by the guard, or gone with the bears. */
+  resolveTheft(c) {
+    const s = this.s;
+    const guard = this.s.employees.find((e) => e.role === 'guard');
+    const n = c.stolen.length;
+    if (guard && this.random() < THEFT.guardCatch) {
+      for (const color of c.stolen) s.inventory.bears[color]++;
+      for (const st of [s.dayStats, s.weekStats]) st.caught++;
+      s.totals.caught++;
+      this.notify('toast.caught', { name: guard.name, n });
+      c.carrying = null;
+    } else {
+      const value = c.stolen.reduce((sum, color) => sum + BEAR_COLORS[color].cost, 0);
+      for (const st of [s.dayStats, s.weekStats]) {
+        st.stolen += n;
+        st.stolenValue = round2(st.stolenValue + value);
+      }
+      this.notify('toast.stolen', { n }, 'bad');
+    }
+    c.stolen = [];
+    this.leave(c);
+    this.dirty = true;
+  }
+
   /** Walk over the grid to the queue lane, then to this customer's place in the queue. */
   routeToQueue(c) {
     const idx = this.rt.queue.indexOf(c);
@@ -754,8 +1033,11 @@ export class Game {
       st.cogs = round2(st.cogs + cost);
       st.sales++;
     }
+    s.totals.sales++;
+    s.totals.revenue = round2(s.totals.revenue + c.price);
     const fair = c.price <= BEAR_COLORS[c.carrying].suggested;
-    s.reputation = clamp(s.reputation + (fair ? 0.2 : 0.05), 0, 100);
+    const dirt = LITTER.repPerPiece * Math.min(s.litter.length, LITTER.repMaxPieces);
+    s.reputation = clamp(s.reputation + (fair ? 0.2 : 0.05) - dirt, 0, 100);
     this.rt.queue = this.rt.queue.filter((x) => x !== c);
     this.leave(c);
     this.dirty = true;
@@ -770,6 +1052,7 @@ export class Game {
   leave(c) {
     const L = this.layout;
     this.rt.queue = this.rt.queue.filter((x) => x !== c);
+    this.dropLitter(c);
     c.state = 'leave';
     const inside = c.z < this.s.depth
       ? this.findPath({ x: c.x, z: c.z }, (x, z) => x === L.door.x && z === L.door.z) ?? [L.door]
@@ -789,6 +1072,8 @@ export class Game {
         else this.leave(c);
       } else if (c.state === 'queue') {
         this.routeToQueue(c);
+      } else if (c.state === 'steal') {
+        this.routeToDoor(c);
       } else if (c.state === 'leave') {
         this.leave(c);
       }
@@ -809,6 +1094,9 @@ export class Game {
       if (e.role === 'cashier') {
         return { id: e.id, role: e.role, name: e.name, x: L.register.x + 0.3, z: L.register.z + 0.5, heading: Math.PI / 2, path: [] };
       }
+      if (e.role === 'guard') {
+        return { id: e.id, role: e.role, name: e.name, ...this.guardSpot(), path: [] };
+      }
       return { id: e.id, role: e.role, name: e.name, x: L.homeSpot.x, z: L.homeSpot.z, heading: 0, path: [], task: null, timer: 0 };
     });
   }
@@ -822,6 +1110,10 @@ export class Game {
         st.heading = Math.PI / 2;
         continue;
       }
+      if (st.role === 'guard') {
+        Object.assign(st, this.guardSpot());
+        continue;
+      }
       if (st.task?.phase === 'work') {
         st.timer -= dt;
         if (st.timer <= 0) this.finishStaffTask(st);
@@ -830,7 +1122,7 @@ export class Game {
       if (st.path.length) {
         if (this.move(st, dt) && st.task) {
           st.task.phase = 'work';
-          st.timer = st.task.kind === 'unpack' ? 3 : 2;
+          st.timer = { unpack: 3, clean: 1.5 }[st.task.kind] ?? 2;
         }
         continue;
       }
@@ -840,6 +1132,11 @@ export class Game {
       }
       if (!st.task) this.assignStaffTask(st);
     }
+  }
+
+  /** The guard stands on the sidewalk right of the door, looking at it. */
+  guardSpot() {
+    return { x: DOOR_X + 1.35, z: this.s.depth + 0.35, heading: -Math.PI / 2 };
   }
 
   /** Where a stocker's grid route starts, plus the steps to get onto the shop floor first. */
@@ -855,6 +1152,23 @@ export class Game {
     const L = this.layout;
     const busy = new Set(this.rt.staff.filter((o) => o !== st && o.task).map((o) => o.task.target));
     const { start, prefix } = this.staffEntry(st);
+    if (st.role === 'cleaner') {
+      // the cleaner picks up the litter nearest to them
+      const near = (l) => Math.hypot(l.x - st.x, l.z - st.z);
+      const piece = [...this.s.litter].filter((l) => !busy.has(`l${l.id}`)).sort((a, b) => near(a) - near(b))[0];
+      if (piece) {
+        const cx = Math.floor(piece.x);
+        const cz = Math.floor(piece.z);
+        const path = this.findPath(start, (x, z) => x === cx && z === cz);
+        if (path) {
+          st.task = { kind: 'clean', target: `l${piece.id}`, id: piece.id };
+          st.path = [...prefix, ...path.map(center), { x: piece.x, z: piece.z }];
+          return;
+        }
+      }
+      this.sendHome(st, start, prefix);
+      return;
+    }
     const pkg = this.arrivedPackages().find((p) => !busy.has(`p${p.id}`));
     if (pkg) {
       if (st.z >= this.s.depth) {
@@ -880,7 +1194,12 @@ export class Game {
         return;
       }
     }
-    // nothing to do: wait at home
+    this.sendHome(st, start, prefix);
+  }
+
+  /** Nothing to do: wait at home. */
+  sendHome(st, start, prefix) {
+    const L = this.layout;
     if (st.z >= 0) {
       const back = this.findPath(start, (x, z) => x === L.staffDoor.x && z === L.staffDoor.z) ?? [];
       st.task = { kind: 'home', target: 'home' };
@@ -896,6 +1215,8 @@ export class Game {
     } else if (task.kind === 'restock') {
       const f = this.findFurniture(task.id);
       if (f) this.fillShelf(f.id, f.restock ?? f.lastColor);
+    } else if (task.kind === 'clean') {
+      this.cleanLitter(task.id);
     }
   }
 
@@ -905,28 +1226,35 @@ export class Game {
     const s = this.s;
     s.minute = DAY_END;
     // shops close: whoever is still inside puts their bear back and goes home
-    for (const c of this.rt.customers) if (c.carrying) s.inventory.bears[c.carrying]++;
+    for (const c of this.rt.customers) {
+      if (c.state === 'steal') for (const color of c.stolen) s.inventory.bears[color]++;
+      else if (c.carrying) s.inventory.bears[c.carrying]++;
+    }
     this.rt.customers = [];
     this.rt.queue = [];
     this.syncStaff();
     for (const st of this.rt.staff) {
-      if (st.role === 'stocker') Object.assign(st, { x: this.layout.homeSpot.x, z: this.layout.homeSpot.z, path: [], task: null });
+      if (st.role === 'stocker' || st.role === 'cleaner') {
+        Object.assign(st, { x: this.layout.homeSpot.x, z: this.layout.homeSpot.z, path: [], task: null });
+      }
     }
 
     const day = { ...s.dayStats };
-    const summary = { day: s.day, stats: day, profit: round2(day.revenue - day.cogs), week: null };
+    // stolen bears were paid for but never sold: they count as a loss
+    const summary = { day: s.day, stats: day, profit: round2(day.revenue - day.cogs - day.stolenValue), week: null };
     if (s.day % DAYS_PER_WEEK === 0) {
       const costs = this.weeklyCosts();
       s.cash = round2(s.cash - costs.total);
       this.log('ledger.rent', -costs.rent);
       this.log('ledger.electricity', -costs.electricity);
       if (costs.wages) this.log('ledger.wages', -costs.wages);
+      if (costs.interest) this.log('ledger.interest', -costs.interest);
       const w = s.weekStats;
       const week = {
         week: s.day / DAYS_PER_WEEK,
         stats: { ...w },
         costs,
-        profit: round2(w.revenue - w.cogs - costs.total),
+        profit: round2(w.revenue - w.cogs - w.stolenValue - costs.total),
       };
       summary.week = week;
       s.reports.unshift(week);
@@ -934,6 +1262,7 @@ export class Game {
       s.weekStats = emptyStats();
       if (s.cash < BANKRUPT_LIMIT) s.gameOver = true;
     }
+    if (!s.gameOver) this.checkGoals();
     s.summary = summary;
     this.changed();
   }
@@ -945,7 +1274,27 @@ export class Game {
     this.s.day++;
     this.s.minute = DAY_START;
     this.s.dayStats = emptyStats();
+    this.s.campaigns = this.activeCampaigns();
+    this.rollDailyEvent();
+    this.updateSpecialOrders();
     this.changed();
+  }
+
+  /** At most one special event per day. */
+  rollDailyEvent() {
+    this.s.event = null;
+    let r = this.random();
+    for (const [key, def] of Object.entries(DAILY_EVENTS)) {
+      r -= def.chance;
+      if (r < 0) {
+        const event = { key };
+        if (key === 'trend') event.color = BEAR_KEYS.filter((k) => k !== 'white')[Math.floor(this.random() * (BEAR_KEYS.length - 1))];
+        if (key === 'sale') event.color = BEAR_KEYS[Math.floor(this.random() * BEAR_KEYS.length)];
+        this.s.event = event;
+        this.notify(`event.${key}`, { color: event.color });
+        return;
+      }
+    }
   }
 }
 

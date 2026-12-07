@@ -22,7 +22,11 @@ public class AuthService {
     /** Compared against when the user does not exist, so both paths take the same time. */
     private final String dummyHash;
 
-    public AuthService(UserRepository users, TotpService totp, WollyProperties props, LoginRateLimiter limiter) {
+    private final nl.wolly.admin.InviteService invites;
+
+    public AuthService(UserRepository users, TotpService totp, WollyProperties props, LoginRateLimiter limiter,
+                       nl.wolly.admin.InviteService invites) {
+        this.invites = invites;
         this.users = users;
         this.totp = totp;
         this.props = props;
@@ -30,8 +34,16 @@ public class AuthService {
         this.dummyHash = encoder.encode("Dummy-password-1");
     }
 
+    /**
+     * Registration only works with an invite link from the Administrator. The invite is claimed in the
+     * same transaction that creates the account: if anything fails, the invite stays unused, and two
+     * registrations can never share one invite.
+     */
     @Transactional
-    public User register(String username, String password) {
+    public User register(String username, String password, String inviteToken) {
+        if (inviteToken == null || inviteToken.isBlank()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "INVITE_INVALID");
+        }
         if (username == null || !USERNAME.matcher(username).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_USERNAME");
         }
@@ -39,10 +51,45 @@ public class AuthService {
         if (!problems.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", problems);
         }
+        if (!invites.claim(inviteToken, username)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "INVITE_INVALID");
+        }
         if (users.existsByUsernameKey(username.toLowerCase(Locale.ROOT))) {
-            throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN");
+            throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN"); // rolls back the claim
         }
         return users.save(new User(username, encoder.encode(password)));
+    }
+
+    /**
+     * Makes sure the Administrator account exists. With a configured password it is (re)applied, so
+     * setting WOLLY_ADMIN_PASSWORD and restarting resets a forgotten password.
+     * Returns the generated password when one had to be made up, otherwise null.
+     */
+    @Transactional
+    public String ensureAdmin(String configuredPassword) {
+        if (configuredPassword != null) {
+            List<String> problems = PasswordPolicy.violations(configuredPassword);
+            if (!problems.isEmpty()) {
+                throw new IllegalStateException("WOLLY_ADMIN_PASSWORD does not meet the password rules: " + problems);
+            }
+        }
+        User admin = users.findByUsernameKey(User.ADMIN_KEY).orElse(null);
+        if (admin != null) {
+            if (configuredPassword != null && !encoder.matches(configuredPassword, admin.getPasswordHash())) {
+                admin.setPasswordHash(encoder.encode(configuredPassword));
+            }
+            return null;
+        }
+        String password = configuredPassword != null ? configuredPassword : randomPassword();
+        users.save(new User(User.ADMIN_NAME, encoder.encode(password)));
+        return configuredPassword != null ? null : password;
+    }
+
+    private static String randomPassword() {
+        byte[] bytes = new byte[18];
+        new java.security.SecureRandom().nextBytes(bytes);
+        // 24 random base64url characters plus one of each required kind
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + "Aa1!";
     }
 
     @Transactional

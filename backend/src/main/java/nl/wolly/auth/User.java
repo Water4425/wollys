@@ -39,6 +39,10 @@ public class User {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** Lower-cased username of the one account that manages invites and users. */
+    public static final String ADMIN_KEY = "administrator";
+    public static final String ADMIN_NAME = "Administrator";
+
     protected User() {}
 
     public User(String username, String passwordHash) {
@@ -59,4 +63,5 @@ public class User {
     public Long getTotpLastStep() { return totpLastStep; }
     public void setTotpLastStep(Long totpLastStep) { this.totpLastStep = totpLastStep; }
     public Instant getCreatedAt() { return createdAt; }
+    public boolean isAdmin() { return ADMIN_KEY.equals(usernameKey); }
 }

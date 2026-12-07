@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from './engine.js';
-import { DAY_END, DELIVERY_MINUTES, BEAR_COLORS, EMPLOYEES } from './catalog.js';
+import { DAY_END, DELIVERY_MINUTES, BEAR_COLORS, EMPLOYEES, GOALS, LOANS, MARKETING, SPECIAL_ORDERS } from './catalog.js';
 
 function seeded(seed = 1) {
   return () => {
@@ -171,4 +171,169 @@ test('moving furniture keeps its bears and checks the new spot', () => {
   assert.ok(g.moveFurniture(f.id, 6, 2, 1));
   assert.deepEqual([f.x, f.z, f.rot], [6, 2, 1]);
   assert.equal(f.slots.filter(Boolean).length, 4);
+});
+
+function theftDay(withGuard, seed) {
+  const g = new Game(null, { random: seeded(seed) });
+  g.s.cash = 5000;
+  g.s.reputation = 80;
+  g.theftChance = () => 1; // everybody steals
+  g.hire('cashier');
+  if (withGuard) g.hire('guard');
+  const f = g.place('shelf_small', 5, 2, 0);
+  g.s.inventory.bears.white = 200;
+  for (let h = 0; h < 6; h++) {
+    g.fillShelf(f.id, 'white');
+    runMinutes(g, 60);
+  }
+  return g;
+}
+
+test('without a guard shoplifters get away with bears', () => {
+  const g = theftDay(false, 4);
+  const st = g.s.dayStats;
+  assert.ok(st.stolen > 0, 'something was stolen');
+  assert.equal(st.caught, 0);
+  assert.equal(st.sales, 0, 'thieves do not pay');
+  assert.ok(Math.abs(st.stolenValue - st.stolen * BEAR_COLORS.white.cost) < 0.01);
+  assert.equal(g.s.weekStats.stolen, st.stolen);
+});
+
+test('a guard catches most shoplifters and the bears go back to the stockroom', () => {
+  const g = theftDay(true, 4);
+  const st = g.s.dayStats;
+  assert.ok(st.caught > 0, 'caught somebody');
+  assert.ok(st.caught > st.stolen, 'catches most of them');
+  const onShelf = g.s.furniture[0].slots.filter(Boolean).length;
+  const carried = g.rt.customers.reduce((n, c) => n + (c.state === 'steal' ? c.stolen.length : 0), 0);
+  // every bear is accounted for: stockroom + shelf + being carried + stolen
+  assert.equal(g.s.inventory.bears.white + onShelf + carried + st.stolen, 200);
+});
+
+test('old saves without theft stats still load', () => {
+  const g = new Game({ cash: 10, dayStats: { sales: 1 }, weekStats: {} });
+  assert.equal(g.s.dayStats.stolen, 0);
+  assert.equal(g.s.weekStats.caught, 0);
+});
+
+test('stolen bears count against the day profit', () => {
+  const g = theftDay(false, 4);
+  runMinutes(g, DAY_END);
+  const s = g.s.summary;
+  assert.ok(s.stats.stolenValue > 0);
+  assert.equal(s.profit, Math.round((s.stats.revenue - s.stats.cogs - s.stats.stolenValue) * 100) / 100);
+});
+
+function nextMorning(g) {
+  runMinutes(g, DAY_END);
+  g.startNextDay();
+}
+
+test('daily events: a trend makes one colour much more wanted, a sale makes it cheaper', () => {
+  const g = new Game(null, { random: seeded(9) });
+  g.s.event = { key: 'trend', color: 'black' };
+  let black = 0;
+  for (let i = 0; i < 2000; i++) if (g.pickWantedColor(false) === 'black') black++;
+  assert.ok(black / 2000 > BEAR_COLORS.black.demand * 2, `trend share ${black / 2000}`);
+  const full = g.bearBoxPrice('pink', 6);
+  g.s.event = { key: 'sale', color: 'pink' };
+  assert.ok(g.bearBoxPrice('pink', 6) < full);
+  assert.equal(g.bearBoxPrice('blue', 6), new Game(null).bearBoxPrice('blue', 6));
+});
+
+test('every morning may bring an event; day 1 never has one', () => {
+  const g = new Game(null, { random: seeded(3) });
+  assert.equal(g.s.event, null);
+  const seen = new Set();
+  for (let d = 0; d < 30; d++) {
+    nextMorning(g);
+    if (g.s.event) seen.add(g.s.event.key);
+  }
+  assert.ok(seen.size >= 3, [...seen].join());
+});
+
+test('marketing costs money, boosts customers while it runs and then stops', () => {
+  const g = new Game(null, { random: seeded(1) });
+  const cash = g.s.cash;
+  assert.ok(g.startCampaign('flyers'));
+  assert.equal(g.s.cash, cash - MARKETING.flyers.price);
+  assert.equal(g.startCampaign('flyers'), false, 'already running');
+  assert.equal(g.marketingBoost(), MARKETING.flyers.boost);
+  for (let d = 0; d < MARKETING.flyers.days; d++) nextMorning(g);
+  assert.equal(g.marketingBoost(), 0);
+});
+
+test('special orders: accept, deliver from the stockroom, get paid', () => {
+  const g = new Game(null, { random: seeded(2) });
+  const o = g.offerSpecialOrder();
+  assert.equal(g.deliverOrder(o.id), false, 'must accept first');
+  assert.ok(g.acceptOrder(o.id));
+  assert.equal(g.deliverOrder(o.id), false, 'not enough bears');
+  g.s.inventory.bears[o.color] = o.qty + 1;
+  const cash = g.s.cash;
+  assert.ok(g.deliverOrder(o.id));
+  const firstOrderGoal = GOALS.find((x) => x.id === 'order1').reward;
+  assert.equal(g.s.cash, cash + o.reward + firstOrderGoal, 'reward plus the first-order goal');
+  assert.equal(g.s.inventory.bears[o.color], 1);
+  assert.equal(g.s.totals.ordersDone, 1);
+  assert.equal(g.s.specialOrders.length, 0);
+  assert.ok(o.reward > o.qty * BEAR_COLORS[o.color].suggested, 'pays a premium');
+});
+
+test('special orders that are not delivered in time cost reputation', () => {
+  const g = new Game(null, { random: seeded(2) });
+  const o = g.offerSpecialOrder();
+  g.acceptOrder(o.id);
+  const rep = g.s.reputation;
+  while (g.s.day <= o.dueDay) nextMorning(g);
+  assert.ok(!g.findOrder(o.id));
+  assert.equal(g.s.reputation, Math.max(0, rep - SPECIAL_ORDERS.failReputation));
+});
+
+test('litter keeps customers away until it is cleaned, and a cleaner cleans it', () => {
+  const g = new Game(null, { random: seeded(5) });
+  for (let i = 0; i < 5; i++) g.s.litter.push({ id: 900 + i, x: 4.5, z: 2.5 });
+  assert.ok(g.litterPenalty() > 0);
+  assert.ok(g.cleanLitter(900));
+  assert.equal(g.s.litter.length, 4);
+  g.hire('cleaner');
+  runMinutes(g, 90);
+  assert.equal(g.s.litter.length, 0, 'the cleaner cleaned up');
+});
+
+test('customers sometimes drop litter on the way out', () => {
+  const g = new Game(null, { random: seeded(8) });
+  for (let i = 0; i < 300; i++) g.leave({ x: 4.5, z: 2.5, state: 'enter', path: [] });
+  assert.ok(g.s.litter.length > 0 && g.s.litter.length <= 300 * 0.2);
+});
+
+test('loans: borrow up to the limit, pay interest weekly, repay', () => {
+  const g = new Game(null, { random: seeded(1) });
+  const cash = g.s.cash;
+  assert.ok(g.borrow(3000));
+  assert.ok(g.borrow(3000));
+  assert.equal(g.borrow(1000), false, 'over the limit');
+  assert.equal(g.s.cash, cash + 6000);
+  assert.equal(g.weeklyCosts().interest, 6000 * LOANS.weeklyRate);
+  assert.equal(g.repay(2500), 2500);
+  assert.equal(g.s.loan, 3500);
+});
+
+test('goals pay out once when reached', () => {
+  const g = new Game(null, { random: seeded(1) });
+  const goal = GOALS.find((x) => x.id === 'rep60');
+  g.s.reputation = 61;
+  const cash = g.s.cash;
+  g.checkGoals();
+  g.checkGoals();
+  assert.ok(g.s.goalsDone.includes('rep60'));
+  assert.equal(g.s.cash, cash + goal.reward);
+});
+
+test('saves from before these features still load', () => {
+  const g = new Game({ cash: 5, day: 3, furniture: [], inventory: { bears: { white: 2 } } });
+  assert.deepEqual(g.s.litter, []);
+  assert.equal(g.s.loan, 0);
+  assert.equal(g.s.totals.sales, 0);
+  assert.equal(g.weeklyCosts().interest, 0);
 });

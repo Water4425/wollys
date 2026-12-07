@@ -128,22 +128,21 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .loading { font-size: 1.3rem; color: var(--muted); animation: bob 1.2s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-6px); } }
 
-/* ---------- auth ---------- */
+/* ---------- auth: a plain, unbranded form ---------- */
 
-.auth-screen {
+.auth-plain {
   min-height: 100%; display: grid; place-items: center; padding: 1.5em; overflow: auto;
-  background:
-    radial-gradient(circle at 15% 20%, #ffe0ec 0, transparent 40%),
-    radial-gradient(circle at 85% 80%, #e2f4ec 0, transparent 40%),
-    var(--bg);
+  background: #f6f6f6; color: #222;
 }
-.auth-lang { position: absolute; top: 1em; right: 1em; }
-.auth-card { width: min(420px, 100%); padding: 1.8em 2em; text-align: center; }
-.auth-logo { font-size: 3.2rem; animation: bob 2.4s ease-in-out infinite; }
-.auth-card .tabs { justify-content: center; }
+.auth-plain form { width: min(320px, 100%); }
+.auth-plain input { border-color: #ccc; }
+.auth-plain input:focus { outline-color: #555; }
+.auth-plain .btn { margin-top: 0.4em; border-radius: 6px; border-color: #bbb; background: #fff; }
+.auth-plain .btn:hover:not(:disabled) { background: #eee; box-shadow: none; }
+.auth-switch { display: block; margin: 1em auto 0; color: #555; font-size: 0.9em; }
 .pw-checklist { list-style: none; padding: 0; margin: -0.2em 0 0.4em; text-align: left; font-size: 0.88em; }
-.pw-checklist li.ok { color: var(--mint); }
-.pw-checklist li.bad { color: var(--muted); }
+.pw-checklist li.ok { color: #2e7d32; }
+.pw-checklist li.bad { color: #777; }
 
 /* ---------- game layout ---------- */
 
@@ -268,3 +267,27 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
   .finance { grid-template-columns: 1fr; }
   .brand { display: none; }
 }
+
+/* ---------- administration ---------- */
+.modal.admin section { margin-bottom: 1.2em; }
+.invite-box { display: flex; flex-direction: column; gap: 0.4em; }
+.invite-url { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.85em; }
+.status { font-size: 0.85em; font-weight: 700; }
+.status.active { color: var(--mint); }
+.status.used { color: var(--muted); }
+.status.expired { color: var(--red); }
+.row.end { justify-content: flex-end; }
+.badge { margin-left: 0.4em; }
+
+.lang-select { padding: 0.3em 0.5em; border-radius: 999px; font-size: 0.9em; background: #fff; cursor: pointer; }
+
+/* goals tab */
+.goal-list { display: grid; gap: 0.5rem; }
+.goal { padding: 0.55rem 0.75rem; border: 1px solid #eadfd3; border-radius: 10px; background: #fff; }
+.goal.done { opacity: 0.6; background: #f2faf5; }
+.goal .row.spread { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.progress { position: relative; height: 16px; margin-top: 0.4rem; border-radius: 999px; background: #f1e8de; overflow: hidden; }
+.progress span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #f4a6c0, #e05a8a); border-radius: 999px; }
+.progress em { position: relative; display: block; text-align: center; font-size: 0.75em; font-style: normal; line-height: 16px; color: #4a3a33; }
+.banner.event { background: #fff4d6; border-color: #f0c96a; }
+.shop-item.on-sale { border-color: #7cc49a; }

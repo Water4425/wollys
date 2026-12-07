@@ -10,6 +10,7 @@ import Toasts from '../ui/Toasts.jsx';
 import ComputerPanel from '../ui/ComputerPanel.jsx';
 import ShelfPanel from '../ui/ShelfPanel.jsx';
 import { DaySummary, GameOver, Help } from '../ui/Dialogs.jsx';
+import AdminPanel from '../ui/AdminPanel.jsx';
 
 const AUTOSAVE_MS = 15_000;
 const HELP_SEEN = 'wolly.helpSeen';
@@ -64,7 +65,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
   const { t } = useI18n();
   const version = useSyncExternalStore(game.subscribe, game.getVersion);
   const [saveState, setSaveState] = useState('saved');
-  const [panel, setPanel] = useState(null); // null | {kind: 'computer'} | {kind: 'shelf', id} | {kind: 'help'}
+  const [panel, setPanel] = useState(null); // null | {kind: 'computer' | 'help' | 'admin'} | {kind: 'shelf', id}
   const [placing, setPlacing] = useState(null); // null | {type, rot, moveId?}
   const saving = useRef(Promise.resolve());
 
@@ -188,7 +189,8 @@ function GameView({ game, user, onLogout, onNewGame }) {
   return (
     <div className={`game ${placing ? 'is-placing' : ''}`}>
       <TopBar game={game} user={user} saveState={saveState}
-        onHelp={() => setPanel({ kind: 'help' })} onNewGame={onNewGame} onLogout={logout} />
+        onHelp={() => setPanel({ kind: 'help' })} onNewGame={onNewGame} onLogout={logout}
+        onAdmin={() => setPanel({ kind: 'admin' })} />
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
           onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} />
@@ -200,7 +202,8 @@ function GameView({ game, user, onLogout, onNewGame }) {
       {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} />}
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}
       {panel?.kind === 'help' && <Help onClose={closePanel} />}
-      {s.summary && !s.gameOver && <DaySummary summary={s.summary} onNext={nextDay} />}
+      {panel?.kind === 'admin' && user.admin && <AdminPanel onClose={closePanel} />}
+      {s.summary && !s.gameOver && <DaySummary summary={s.summary} onNext={nextDay} hasGuard={game.hasGuard()} />}
       {s.gameOver && <GameOver cash={s.cash} onRestart={onNewGame} />}
     </div>
   );

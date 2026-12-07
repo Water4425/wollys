@@ -8,7 +8,7 @@ const GameScreen = lazy(() => import('./game/GameScreen.jsx'));
 
 function Loading() {
   const { t } = useI18n();
-  return <div className="center-screen"><div className="loading">🧸 {t('loading')}</div></div>;
+  return <div className="center-screen"><div className="loading">{t('loading')}</div></div>;
 }
 
 export default function App() {
@@ -27,6 +27,11 @@ export default function App() {
     }
     setUser(null);
   }, []);
+
+  const { t } = useI18n();
+  useEffect(() => {
+    if (user) document.title = t('app.title');
+  }, [user, t]);
 
   if (user === undefined) return <Loading />;
   if (!user) return <AuthScreen onLoggedIn={setUser} />;

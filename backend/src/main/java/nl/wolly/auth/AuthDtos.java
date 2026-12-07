@@ -3,15 +3,17 @@ package nl.wolly.auth;
 public final class AuthDtos {
     private AuthDtos() {}
 
-    public record RegisterRequest(String username, String password) {}
+    public record RegisterRequest(String username, String password, String invite) {}
 
     public record LoginRequest(String username, String password, String totpCode) {}
 
-    public record UserView(long id, String username, boolean totpEnabled) {
+    public record UserView(long id, String username, boolean totpEnabled, boolean admin) {
         static UserView of(User u) {
-            return new UserView(u.getId(), u.getUsername(), u.isTotpEnabled());
+            return new UserView(u.getId(), u.getUsername(), u.isTotpEnabled(), u.isAdmin());
         }
     }
+
+    public record InviteCheck(boolean valid, java.time.Instant expiresAt) {}
 
     public record PolicyView(int minLength, int maxBytes, boolean requireUppercase,
                              boolean requireDigit, boolean requireSpecial, boolean totpAvailable) {}

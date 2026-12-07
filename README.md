@@ -4,6 +4,16 @@ A small 3D shop tycoon game: run your own Wolly bear store. Order bears and shel
 computer in your home, unpack the deliveries, stock the shelves, set prices, serve customers at
 the register, hire staff and expand. Every Sunday evening the rent, electricity and wages are due.
 
+Beyond buying and selling there is more to manage:
+
+- **Daily events**: a colour that is trending, a supplier sale, a rainy day, a tour bus, payday.
+- **Marketing**: flyers, newspaper and radio ads bring more customers for a few days.
+- **Special orders**: customers ask for a batch of bears by a deadline and pay a premium.
+- **Shoplifting and litter**: hire a security guard and a cleaner, or deal with it yourself.
+- **Bank loans** with weekly interest, and **goals** that pay cash rewards.
+
+The game is in English, Dutch and Russian (picker in the top bar).
+
 - `frontend/`: React 19 + react-three-fiber (three.js), built with Vite. The whole simulation is in
   `src/game/engine.js` (plain JavaScript, unit tested); every tunable number is in `src/game/catalog.js`.
 - `backend/`: Spring Boot 4 on Java 25 with an H2 database. It handles accounts (bcrypt, password
@@ -25,6 +35,9 @@ the register, hire staff and expand. Every Sunday evening the rent, electricity 
 
 The script checks for Java 25, Maven and Node.js, installs the frontend packages the first
 time, and stops both servers on Ctrl+C in dev mode. The sections below do the same steps by hand.
+
+On the very first start, look in the output for the **Administrator** password (or set
+`WOLLY_ADMIN_PASSWORD` beforehand); see [Accounts and invites](#accounts-and-invites).
 
 ## Development
 
@@ -49,6 +62,8 @@ Tests:
 cd frontend && npm test     # game engine and password rules
 cd backend && mvn test      # auth, password policy, TOTP
 ```
+
+`WOLLY_API=http://localhost:8091 npm run dev` points the dev server at a backend on another port.
 
 In development builds the game is available in the browser console as `window.wolly`.
 Both development and production builds have a money cheat: `addMoney(1000)` (use a negative
@@ -77,6 +92,42 @@ WOLLY_DATA_DIR=/var/lib/wolly java -jar target/wolly-store-0.1.0.jar
 ```
 
 Back up that file to back up all accounts and saves. Tests use an in-memory database.
+
+## Accounts and invites
+
+There is no open sign-up. One account, **Administrator**, manages who gets in.
+
+**The Administrator password.** The account is created on the first start:
+
+- With `WOLLY_ADMIN_PASSWORD` set, that is the password. It is applied again at every start, so
+  setting it and restarting also resets a forgotten password. It must meet the normal password
+  rules: at least 10 characters, a capital letter, a number and a special character.
+- Without it, a random password is generated once and printed in the server log:
+
+  ```text
+  Created the Administrator account. Log in with:
+    username: Administrator
+    password: …
+  ```
+
+  ```sh
+  WOLLY_ADMIN_PASSWORD='Choose-a-strong-1!' ./run.sh
+  ```
+
+**Inviting someone.** Log in as Administrator, open the account menu (top right) and choose
+**Administration**. Under *Invite links*, **Create invite link** gives a link like
+`https://your-host/?invite=…`; copy it right away, it is shown only once. The link:
+
+- works for **one** account: once someone has registered with it, it stops working;
+- **expires after 1 hour** if nobody uses it;
+- can be **revoked** before it is used.
+
+Only a SHA-256 hash of each invite token is stored in the database. The person who opens the link
+sees a registration form; everyone else sees only the login form.
+
+**Managing users.** The same window lists every user with their creation date and last save.
+**Delete** removes the account and its saved store; if that person is logged in, they are logged
+out at their next request. The Administrator account itself cannot be deleted.
 
 ## Turning on two-factor login (TOTP) later
 
@@ -120,6 +171,13 @@ The bears are built from spheres by default (`frontend/src/game/Bear.jsx`). To u
 ## Tuning the game
 
 All game numbers (prices, wholesale costs, demand per colour, wages, rent, customers per hour,
-expansion costs, and so on) are in `frontend/src/game/catalog.js`. As tuned, a player who keeps
-four colours in stock makes roughly €350–550 profit in week 1 and €800–2,000 a week after that.
+expansion costs, and so on) are in `frontend/src/game/catalog.js`.
+Events, ads, special orders, litter, loans and goals each have their own block there
+(`DAILY_EVENTS`, `MARKETING`, `SPECIAL_ORDERS`, `LITTER`, `LOANS`, `GOALS`).
+`frontend/scripts/economy-sim.mjs` plays six weeks with a simple strategy and prints the weekly
+numbers: `cd frontend && node scripts/economy-sim.mjs "$PWD" [normal|cashier]`.
+Shoplifting is tuned with `THEFT` there: the chance a customer is a thief (higher in bigger
+stores), how many bears they grab, and how often a security guard catches them. As tuned, a player who keeps
+four colours in stock makes roughly €100–350 profit in week 1 and €400–1,800 a week after that,
+plus goal rewards.
 Weekly fixed costs are about €660 before staff, and the first expansion costs €2,500.

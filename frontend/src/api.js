@@ -36,10 +36,18 @@ export const api = {
   policy: () => request('GET', '/api/auth/policy'),
   me: () => request('GET', '/api/auth/me'),
   login: (username, password, totpCode) => request('POST', '/api/auth/login', { username, password, totpCode }),
-  register: (username, password) => request('POST', '/api/auth/register', { username, password }),
+  register: (username, password, invite) => request('POST', '/api/auth/register', { username, password, invite }),
+  checkInvite: (token) => request('GET', `/api/auth/invite/${encodeURIComponent(token)}`),
   logout: () => request('POST', '/api/auth/logout', {}),
   totpSetup: () => request('POST', '/api/auth/totp/setup', {}),
   loadGame: () => request('GET', '/api/game/save'),
   saveGame: (json, keepalive = false) => request('PUT', '/api/game/save', json, { raw: true, keepalive }),
   deleteGame: () => request('DELETE', '/api/game/save'),
+
+  // Administrator only
+  createInvite: () => request('POST', '/api/admin/invites', {}),
+  listInvites: () => request('GET', '/api/admin/invites'),
+  revokeInvite: (id) => request('DELETE', `/api/admin/invites/${id}`),
+  listUsers: () => request('GET', '/api/admin/users'),
+  deleteUser: (id) => request('DELETE', `/api/admin/users/${id}`),
 };

@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import {
-  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, EXPANSION_WIDTH, FURNITURE, FURNITURE_KEYS,
+  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, EXPANSION_WIDTH, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING,
 } from '../game/catalog.js';
+import { weekday } from '../game/engine.js';
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 import { arrivalTime, clock } from './format.js';
 
-const TABS = ['bears', 'furniture', 'staff', 'store', 'finance'];
-const TAB_ICON = { bears: '🧸', furniture: '🗄️', staff: '🧑‍💼', store: '🏬', finance: '📊' };
+const TABS = ['bears', 'furniture', 'staff', 'marketing', 'orders', 'store', 'goals', 'finance'];
+const ROLE_ICON = { cashier: '💁', stocker: '📦', guard: '🛡️', cleaner: '🧹' };
+const TAB_ICON = {
+  bears: '🧸', furniture: '🗄️', staff: '🧑‍💼', marketing: '📣', orders: '📝', store: '🏬', goals: '🏆', finance: '📊',
+};
+const AD_ICON = { flyers: '📄', newspaper: '📰', radio: '📻' };
 
 function BearsTab({ game }) {
   const { t, money } = useI18n();
@@ -19,10 +24,14 @@ function BearsTab({ game }) {
       <div className="shop-list">
         {BEAR_KEYS.map((k) => {
           const c = BEAR_COLORS[k];
+          const sale = game.saleDiscount(k);
           return (
-            <div key={k} className={`shop-item ${c.original ? 'original' : ''}`}>
+            <div key={k} className={`shop-item ${c.original ? 'original' : ''} ${sale ? 'on-sale' : ''}`}>
               <div className="shop-info">
-                <div className="shop-name"><Swatch color={k} /> {t(`bear.${k}`)}</div>
+                <div className="shop-name">
+                  <Swatch color={k} /> {t(`bear.${k}`)}
+                  {sale > 0 && <span className="badge good">🏷️ {t('pc.saleToday', { pct: Math.round(sale * 100) })}</span>}
+                </div>
                 <div className="muted small-text">
                   {t('pc.cost', { price: money(c.cost) })} · {t('pc.suggested', { price: money(c.suggested) })}
                   {' · '}{t('pc.inStock', { n: game.s.inventory.bears[k] })}
@@ -83,7 +92,7 @@ function StaffTab({ game }) {
           return (
             <div key={role} className="shop-item">
               <div className="shop-info">
-                <div className="shop-name">{role === 'cashier' ? '💁' : '📦'} {t(`role.${role}`)} <span className="badge">{n}/{def.max}</span></div>
+                <div className="shop-name">{ROLE_ICON[role]} {t(`role.${role}`)} <span className="badge">{n}/{def.max}</span></div>
                 <div className="muted small-text">
                   {t(`role.desc.${role}`)} · {t('pc.wage', { wage: money(def.wage) })} · {t('pc.hireFee', { fee: money(def.hireFee) })}
                 </div>
@@ -109,6 +118,103 @@ function StaffTab({ game }) {
         </ul>
       )}
     </>
+  );
+}
+
+function MarketingTab({ game }) {
+  const { t, money } = useI18n();
+  const running = game.activeCampaigns();
+  return (
+    <>
+      <p className="muted">{t('mkt.help')}</p>
+      <div className="shop-list">
+        {Object.entries(MARKETING).map(([type, def]) => {
+          const active = running.find((c) => c.type === type);
+          return (
+            <div key={type} className="shop-item">
+              <div className="shop-info">
+                <div className="shop-name">{AD_ICON[type]} {t(`mkt.${type}`)}</div>
+                <div className="muted small-text">
+                  {t('mkt.effect', { pct: Math.round(def.boost * 100), days: def.days })}
+                  {active && <> · <strong className="pos">{t('mkt.runningUntil', { day: active.untilDay })}</strong></>}
+                </div>
+              </div>
+              <div className="shop-buy">
+                <button className="btn small" disabled={!!active || def.price > game.s.cash} onClick={() => game.startCampaign(type)}>
+                  {active ? t('mkt.running') : `${t('pc.buy')} · ${money(def.price)}`}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {running.length > 0 && <p className="note">📈 {t('mkt.total', { pct: Math.round(game.marketingBoost() * 100) })}</p>}
+    </>
+  );
+}
+
+function OrdersTab({ game }) {
+  const { t, money } = useI18n();
+  const orders = game.s.specialOrders;
+  const dayName = (day) => `${t(`weekday.${weekday(day)}`)} (${t('hud.day', { day })})`;
+  if (!orders.length) return <p className="muted">📝 {t('orders.none')}</p>;
+  return (
+    <>
+      <p className="muted">{t('orders.help')}</p>
+      <div className="shop-list">
+        {orders.map((o) => {
+          const have = game.s.inventory.bears[o.color];
+          return (
+            <div key={o.id} className={`shop-item order ${o.status}`}>
+              <div className="shop-info">
+                <div className="shop-name"><Swatch color={o.color} /> {t('orders.line', { qty: o.qty, color: t(`bear.${o.color}`) })}</div>
+                <div className="muted small-text">
+                  {t('orders.reward', { reward: money(o.reward) })} · {t('orders.due', { day: dayName(o.dueDay) })}
+                  {o.status === 'offer' && <> · {t('orders.offerUntil', { day: dayName(o.offerUntil) })}</>}
+                  {o.status === 'accepted' && <> · {t('pc.inStock', { n: have })}</>}
+                </div>
+              </div>
+              <div className="shop-buy">
+                {o.status === 'offer' ? (
+                  <>
+                    <button className="btn primary small" onClick={() => game.acceptOrder(o.id)}>{t('orders.accept')}</button>
+                    <button className="btn ghost small" onClick={() => game.declineOrder(o.id)}>{t('orders.decline')}</button>
+                  </>
+                ) : (
+                  <button className="btn primary small" disabled={have < o.qty} onClick={() => game.deliverOrder(o.id)}>
+                    📦 {t('orders.deliver')}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function GoalsTab({ game }) {
+  const { t, money } = useI18n();
+  const done = game.s.goalsDone;
+  return (
+    <div className="goal-list">
+      {GOALS.map((g) => {
+        const finished = done.includes(g.id);
+        const p = Math.min(g.target, game.goalProgress(g));
+        return (
+          <div key={g.id} className={`goal ${finished ? 'done' : ''}`}>
+            <div className="row spread">
+              <span>{finished ? '✅' : '🎯'} {t(`goal.${g.id}`)}</span>
+              <span className="badge good">{money(g.reward)}</span>
+            </div>
+            {!finished && (
+              <div className="progress"><span style={{ width: `${(100 * p) / g.target}%` }} /><em>{p} / {g.target}</em></div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -154,6 +260,35 @@ function Pending({ game }) {
   );
 }
 
+function Bank({ game }) {
+  const { t, money } = useI18n();
+  const loan = game.s.loan;
+  return (
+    <section>
+      <h3>🏦 {t('bank.title')}</h3>
+      <p className="muted small-text">{t('bank.help', { rate: Math.round(LOANS.weeklyRate * 100), max: money(LOANS.max) })}</p>
+      <p>{t('bank.owed')}: <strong className={loan ? 'neg' : ''}>{money(loan)}</strong></p>
+      <div className="row">
+        {LOANS.amounts.map((a) => (
+          <button key={a} className="btn small" disabled={loan + a > LOANS.max} onClick={() => game.borrow(a)}>
+            {t('bank.borrow', { amount: money(a) })}
+          </button>
+        ))}
+        {loan > 500 && (
+          <button className="btn small" disabled={game.s.cash <= 0} onClick={() => game.repay(500)}>
+            {t('bank.repay', { amount: money(500) })}
+          </button>
+        )}
+        {loan > 0 && (
+          <button className="btn small" disabled={game.s.cash <= 0} onClick={() => game.repay(loan)}>
+            {t('bank.repayAll')}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function FinanceTab({ game }) {
   const { t, money } = useI18n();
   const c = game.weeklyCosts();
@@ -161,6 +296,8 @@ function FinanceTab({ game }) {
   const ledgerVars = (e) => ({
     ...e.vars,
     key: e.vars?.key && BEAR_COLORS[e.vars.key] ? t(`bear.${e.vars.key}`) : e.vars?.key,
+    type: e.vars?.type ? t(`mkt.${e.vars.type}`) : undefined,
+    goal: e.vars?.goal ? t(`goal.${e.vars.goal}`) : undefined,
   });
   return (
     <div className="finance">
@@ -171,6 +308,7 @@ function FinanceTab({ game }) {
             <tr><td>{t('pc.rent')}</td><td className="num">{money(c.rent)}</td></tr>
             <tr><td>{t('pc.electricity')}</td><td className="num">{money(c.electricity)}</td></tr>
             <tr><td>{t('pc.wages')}</td><td className="num">{money(c.wages)}</td></tr>
+            {c.interest > 0 && <tr><td>{t('pc.interest')}</td><td className="num">{money(c.interest)}</td></tr>}
             <tr className="total"><td>{t('pc.total')}</td><td className="num"><strong>{money(c.total)}</strong></td></tr>
           </tbody>
         </table>
@@ -183,6 +321,8 @@ function FinanceTab({ game }) {
             <tr><td>{t('pc.sales')}</td><td className="num">{w.sales}</td></tr>
             <tr><td>{t('pc.revenue')}</td><td className="num">{money(w.revenue)}</td></tr>
             <tr><td>{t('pc.cogs')}</td><td className="num">{money(-w.cogs)}</td></tr>
+            <tr><td>{t('pc.stolen')}</td><td className={`num ${w.stolen ? 'neg' : ''}`}>{w.stolen} ({money(-w.stolenValue)})</td></tr>
+            <tr><td>{t('pc.caught')}</td><td className="num">{w.caught}</td></tr>
           </tbody>
         </table>
       </section>
@@ -190,6 +330,7 @@ function FinanceTab({ game }) {
         <h3>{t('pc.pending')}</h3>
         <Pending game={game} />
       </section>
+      <Bank game={game} />
       <section>
         <h3>{t('pc.history')}</h3>
         {!game.s.reports.length ? <p className="muted">{t('pc.noReports')}</p> : (
@@ -233,7 +374,11 @@ function FinanceTab({ game }) {
 export default function ComputerPanel({ game, onClose }) {
   const { t, money } = useI18n();
   const [tab, setTab] = useState('bears');
-  const Tab = { bears: BearsTab, furniture: FurnitureTab, staff: StaffTab, store: StoreTab, finance: FinanceTab }[tab];
+  const Tab = {
+    bears: BearsTab, furniture: FurnitureTab, staff: StaffTab, marketing: MarketingTab, orders: OrdersTab,
+    store: StoreTab, goals: GoalsTab, finance: FinanceTab,
+  }[tab];
+  const offers = game.s.specialOrders.filter((o) => o.status === 'offer').length;
   return (
     <Modal title={`💻 ${t('pc.title')}`} onClose={onClose} className="computer"
       footer={<span className="muted small-text">🚚 {t('pc.deliveryNote')} · 💶 {money(game.s.cash)}</span>}>
@@ -241,6 +386,7 @@ export default function ComputerPanel({ game, onClose }) {
         {TABS.map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'tab active' : 'tab'} onClick={() => setTab(k)}>
             {TAB_ICON[k]} {t(`pc.tab.${k}`)}
+            {k === 'orders' && offers > 0 && <span className="badge">{offers}</span>}
           </button>
         ))}
       </div>
