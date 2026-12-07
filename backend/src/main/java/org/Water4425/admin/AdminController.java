@@ -40,8 +40,7 @@ public class AdminController {
 
     public record InviteView(long id, Instant createdAt, Instant expiresAt, Instant usedAt, String usedBy) {}
 
-    /** builtIn: the Administrator account, which cannot be deleted. */
-    public record UserRow(long id, String username, boolean admin, boolean builtIn, Instant createdAt, Instant lastSaved) {}
+    public record UserRow(long id, String username, boolean admin, Instant createdAt, Instant lastSaved) {}
 
     @PostMapping("/invites")
     public InviteService.Created createInvite() {
@@ -67,17 +66,15 @@ public class AdminController {
                 .collect(Collectors.toMap(GameSave::getUserId, GameSave::getUpdatedAt, (a, b) -> a));
         return users.findAll().stream()
                 .sorted(java.util.Comparator.comparing(User::getCreatedAt))
-                .map(u -> new UserRow(u.getId(), u.getUsername(), u.isAdmin(), u.isBuiltInAdmin(), u.getCreatedAt(),
-                        lastSaved.get(u.getId())))
+                .map(u -> new UserRow(u.getId(), u.getUsername(), u.isAdmin(), u.getCreatedAt(), lastSaved.get(u.getId())))
                 .toList();
     }
 
-    /** Deletes the account and its save. Its open sessions stop working at their next request. */
+    /** Deletes the account and its save. Nobody deletes themselves, so one administrator always remains. Its open sessions stop working at their next request. */
     @Transactional
     @DeleteMapping("/users/{id}")
     public Map<String, Object> deleteUser(@PathVariable long id, HttpServletRequest http) {
         User user = users.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND"));
-        if (user.isBuiltInAdmin()) throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_ADMIN");
         if (user.getId().equals(AuthInterceptor.currentUserId(http))) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_SELF");
         }

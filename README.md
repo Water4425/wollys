@@ -37,8 +37,12 @@ The game is in English, Dutch and Russian (picker in the top bar).
 The script checks for Java 25, Maven and Node.js, installs the frontend packages the first
 time, and stops both servers on Ctrl+C in dev mode. The sections below do the same steps by hand.
 
-On the very first start, look in the output for the **Administrator** password (or set
-`WOLLY_ADMIN_PASSWORD` beforehand); see [Accounts and invites](#accounts-and-invites).
+There are no accounts at first. Create an administrator (this also works while the server runs),
+then log in with it; see [Accounts and invites](#accounts-and-invites):
+
+```sh
+./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true
+```
 
 ## Development
 
@@ -96,26 +100,24 @@ Back up that file to back up all accounts and saves. Tests use an in-memory data
 
 ## Accounts and invites
 
-There is no open sign-up. One account, **Administrator**, manages who gets in.
+There is no open sign-up. Administrators decide who gets in, and there is no administrator by
+default.
 
-**The Administrator password.** The account is created on the first start:
+**Creating accounts from the command line.** Without an invite, and also while the server runs:
 
-- With `WOLLY_ADMIN_PASSWORD` set, that is the password. It is applied again at every start, so
-  setting it and restarting also resets a forgotten password. It must meet the normal password
-  rules: at least 10 characters, a capital letter, a number and a special character.
-- Without it, a random password is generated once and printed in the server log:
+```sh
+./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true  # an administrator
+./run.sh --adduser --username=anna --password='Cool-password-1'                       # a player
+```
 
-  ```text
-  Created the Administrator account. Log in with:
-    username: Administrator
-    password: …
-  ```
+The password must meet the normal rules: at least 10 characters, a capital letter, a number and a
+special character. Until an administrator exists, the server log says how to create one.
 
-  ```sh
-  WOLLY_ADMIN_PASSWORD='Choose-a-strong-1!' ./run.sh
-  ```
+**Optional: `WOLLY_ADMIN_PASSWORD`.** Starting with `WOLLY_ADMIN_PASSWORD='Choose-a-strong-1!' ./run.sh`
+creates an administrator named **Administrator** with that password, and resets its password at
+every start. An *Administrator* account from an older version keeps its administrator rights.
 
-**Inviting someone.** Log in as Administrator, open the account menu (top right) and choose
+**Inviting someone.** Log in as an administrator, open the account menu (top right) and choose
 **Administration**. Under *Invite links*, **Create invite link** gives a link like
 `https://your-host/?invite=…`; copy it right away, it is shown only once. The link:
 
@@ -126,16 +128,6 @@ There is no open sign-up. One account, **Administrator**, manages who gets in.
 Only a SHA-256 hash of each invite token is stored in the database. The person who opens the link
 sees a registration form; everyone else sees only the login form.
 
-**Adding accounts from the command line.** Without an invite, and also while the server runs:
-
-```sh
-./run.sh --adduser --username=john --password='Cool-password-1'                       # a player
-./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true  # an administrator
-```
-
-The password must meet the same rules as everywhere else. Administrators made this way can do
-everything the Administrator can, and they can be deleted (by another administrator).
-
 **Remember me.** Ticking *Remember me* on the login page keeps you logged in for 30 days, also
 across server restarts (a separate `WOLLYREMEMBER` cookie whose token is stored hashed in the
 database). Without it, a login lasts until the browser closes or 12 idle hours. Logging out or
@@ -143,8 +135,8 @@ deleting the user ends it.
 
 **Managing users.** The same window lists every user with their creation date and last save.
 **Delete** removes the account and its saved store; if that person is logged in, they are logged
-out at their next request. The built-in Administrator account cannot be deleted, and nobody can
-delete their own account.
+out at their next request. Nobody can delete their own account, so at least one administrator
+always remains.
 
 ## Turning on two-factor login (TOTP) later
 

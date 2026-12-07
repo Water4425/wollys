@@ -39,11 +39,11 @@ public class User {
     @Column(nullable = false)
     private Instant createdAt;
 
-    /** Extra administrators (made with `run.sh --adduser ... --administrator=true`). */
+    /** Administrators manage invites and users (made with `run.sh --adduser ... --administrator=true`). */
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean admin;
 
-    /** Lower-cased username of the built-in account that manages invites and users. */
+    /** The optional account made from WOLLY_ADMIN_PASSWORD (and, in older versions, always). */
     public static final String ADMIN_KEY = "administrator";
     public static final String ADMIN_NAME = "Administrator";
 
@@ -72,7 +72,6 @@ public class User {
     public Long getTotpLastStep() { return totpLastStep; }
     public void setTotpLastStep(Long totpLastStep) { this.totpLastStep = totpLastStep; }
     public Instant getCreatedAt() { return createdAt; }
-    /** The built-in Administrator always is one; other accounts only when created as administrator. */
-    public boolean isAdmin() { return admin || isBuiltInAdmin(); }
-    public boolean isBuiltInAdmin() { return ADMIN_KEY.equals(usernameKey); }
+    public boolean isAdmin() { return admin; }
+    public void setAdmin(boolean admin) { this.admin = admin; }
 }

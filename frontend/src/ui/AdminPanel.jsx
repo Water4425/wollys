@@ -148,7 +148,7 @@ function Users({ me }) {
                 <td>{when(u.createdAt)}</td>
                 <td>{when(u.lastSaved)}</td>
                 <td className="num">
-                  {!u.builtIn && u.id !== me?.id && (confirm === u.id ? (
+                  {u.id !== me?.id && (confirm === u.id ? (
                     <span className="row end">
                       <span className="small-text">{t('admin.confirmDelete', { name: u.username })}</span>
                       <button className="btn danger small" onClick={() => remove(u.id)}>{t('admin.delete')}</button>

@@ -8,7 +8,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
-/** Creates the Administrator account on startup if it does not exist yet. */
+/** On startup: applies WOLLY_ADMIN_PASSWORD if set, and says how to create an administrator if there is none. */
 @Component
 public class AdminBootstrap implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(AdminBootstrap.class);
@@ -24,17 +24,15 @@ public class AdminBootstrap implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         if (args.containsOption(AddUserCommand.OPTION)) return; // a one-off command, not the server
-        String generated = auth.ensureAdmin(props.adminPassword());
-        if (generated != null) {
+        auth.setUpAdministrator(props.adminPassword());
+        if (!auth.hasAdministrator()) {
             log.warn("""
 
                     ============================================================
-                    Created the Administrator account. Log in with:
-                      username: Administrator
-                      password: {}
-                    This password is shown only once. To choose your own, set
-                    WOLLY_ADMIN_PASSWORD and restart.
-                    ============================================================""", generated);
+                    There is no administrator yet, so nobody can invite players.
+                    Create one (this also works while the server runs):
+                      ./run.sh --adduser --username=NAME --password=PASSWORD --administrator=true
+                    ============================================================""");
         }
     }
 }

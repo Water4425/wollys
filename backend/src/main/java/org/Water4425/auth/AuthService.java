@@ -75,35 +75,29 @@ public class AuthService {
     }
 
     /**
-     * Makes sure the Administrator account exists. With a configured password it is (re)applied, so
-     * setting WOLLY_ADMIN_PASSWORD and restarting resets a forgotten password.
-     * Returns the generated password when one had to be made up, otherwise null.
+     * There is no administrator by default: make one with `run.sh --adduser ... --administrator=true`.
+     * Optionally, WOLLY_ADMIN_PASSWORD creates an "Administrator" account with that password (or resets
+     * its password at every start).
+     * An "Administrator" account from older versions, which was admin by its name, keeps its rights.
      */
     @Transactional
-    public String ensureAdmin(String configuredPassword) {
-        if (configuredPassword != null) {
-            List<String> problems = PasswordPolicy.violations(configuredPassword);
-            if (!problems.isEmpty()) {
-                throw new IllegalStateException("WOLLY_ADMIN_PASSWORD does not meet the password rules: " + problems);
-            }
+    public void setUpAdministrator(String configuredPassword) {
+        User existing = users.findByUsernameKey(User.ADMIN_KEY).orElse(null);
+        if (existing != null && !existing.isAdmin()) existing.setAdmin(true);
+        if (configuredPassword == null) return;
+        List<String> problems = PasswordPolicy.violations(configuredPassword);
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("WOLLY_ADMIN_PASSWORD does not meet the password rules: " + problems);
         }
-        User admin = users.findByUsernameKey(User.ADMIN_KEY).orElse(null);
-        if (admin != null) {
-            if (configuredPassword != null && !encoder.matches(configuredPassword, admin.getPasswordHash())) {
-                admin.setPasswordHash(encoder.encode(configuredPassword));
-            }
-            return null;
+        if (existing == null) {
+            users.save(new User(User.ADMIN_NAME, encoder.encode(configuredPassword), true));
+        } else if (!encoder.matches(configuredPassword, existing.getPasswordHash())) {
+            existing.setPasswordHash(encoder.encode(configuredPassword));
         }
-        String password = configuredPassword != null ? configuredPassword : randomPassword();
-        users.save(new User(User.ADMIN_NAME, encoder.encode(password)));
-        return configuredPassword != null ? null : password;
     }
 
-    private static String randomPassword() {
-        byte[] bytes = new byte[18];
-        new java.security.SecureRandom().nextBytes(bytes);
-        // 24 random base64url characters plus one of each required kind
-        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + "Aa1!";
+    public boolean hasAdministrator() {
+        return users.existsByAdminTrue();
     }
 
     @Transactional

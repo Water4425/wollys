@@ -167,7 +167,7 @@ class AuthApiTest {
                 .longValue();
         mvc.perform(delete("/api/admin/users/" + adminId).session(admin).header("X-Wolly", "1"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("CANNOT_DELETE_ADMIN"));
+                .andExpect(jsonPath("$.error").value("CANNOT_DELETE_SELF"));
     }
 
     @Test
@@ -223,7 +223,7 @@ class AuthApiTest {
         MockHttpSession john = login("john", "Cool-password-123");
         mvc.perform(get("/api/auth/me").session(john)).andExpect(jsonPath("$.admin").value(true));
         mvc.perform(get("/api/admin/users").session(john)).andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.username == 'Administrator')].builtIn").value(true));
+                .andExpect(jsonPath("$[?(@.username == 'john')].admin").value(true));
         MockHttpSession mila = login("mila", "Cool-password-123");
         mvc.perform(get("/api/admin/users").session(mila)).andExpect(status().isForbidden());
 
