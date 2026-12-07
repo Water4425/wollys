@@ -22,9 +22,6 @@
 
 - Remove the prison and the rockets (prison.js, PrisonPanel.jsx, the launch pad, the scene parts,
   texts, tests, the README section; old saves keep `prison`/`spacePad` fields, so drop them on load).
-- Rivals still end up out of sight, even after 7ccd82b (rivals pick a spot 2 to 4 plots from your
-  land). Check where they really spawn in a played save (big store, land bought, rivals already there),
-  and maybe also point the camera at a new rival, or show a marker or arrow towards it.
 - advanceTime() freezes the game for a long time on big skips. It runs every tick synchronously on
   the main thread (0.5 game minute per step, the full simulation each step). Reread that code; ideas:
   run it in chunks with a progress note (setTimeout / requestAnimationFrame between chunks), bigger
