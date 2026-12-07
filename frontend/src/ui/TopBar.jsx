@@ -34,12 +34,6 @@ function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
               <hr />
             </>
           )}
-          <div className="menu-section">
-            <strong>{t('auth.totpTitle')}</strong>
-            <button className="btn small wide" disabled title={t('auth.totpSoon')}>🔒 {t('auth.totpEnable')}</button>
-            <small className="muted">{t('auth.totpSoon')}</small>
-          </div>
-          <hr />
           {confirming ? (
             <div className="menu-section">
               <span>{t('hud.confirmNewGame')}</span>

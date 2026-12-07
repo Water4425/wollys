@@ -171,16 +171,14 @@ class AuthApiTest {
     }
 
     @Test
-    void guardsGameApiAndTotp() throws Exception {
+    void guardsGameApi() throws Exception {
         mvc.perform(get("/api/game/save")).andExpect(status().isUnauthorized());
         MockHttpSession session = register("dirk");
         mvc.perform(put("/api/game/save").session(session).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("CSRF_HEADER_MISSING"));
         mvc.perform(post("/api/auth/totp/setup").session(session).header("X-Wolly", "1"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("FEATURE_DISABLED"));
-        mvc.perform(get("/api/auth/policy")).andExpect(jsonPath("$.totpAvailable").value(false));
+                .andExpect(status().isNotFound()); // two-factor login was removed
     }
 
     @Test

@@ -26,16 +26,6 @@ public class User {
     @Column(nullable = false, length = 60)
     private String passwordHash;
 
-    /** Base32 TOTP secret; set during setup, only used once totpEnabled is true. */
-    @Column(length = 64)
-    private String totpSecret;
-
-    @Column(nullable = false)
-    private boolean totpEnabled;
-
-    /** Last accepted TOTP time step, to reject replays of the same code. */
-    private Long totpLastStep;
-
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -65,12 +55,6 @@ public class User {
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
-    public String getTotpSecret() { return totpSecret; }
-    public void setTotpSecret(String totpSecret) { this.totpSecret = totpSecret; }
-    public boolean isTotpEnabled() { return totpEnabled; }
-    public void setTotpEnabled(boolean totpEnabled) { this.totpEnabled = totpEnabled; }
-    public Long getTotpLastStep() { return totpLastStep; }
-    public void setTotpLastStep(Long totpLastStep) { this.totpLastStep = totpLastStep; }
     public Instant getCreatedAt() { return createdAt; }
     public boolean isAdmin() { return admin; }
     public void setAdmin(boolean admin) { this.admin = admin; }

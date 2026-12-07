@@ -27,8 +27,6 @@ export default function AuthScreen({ onLoggedIn }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
-  const [totp, setTotp] = useState('');
-  const [needTotp, setNeedTotp] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -52,8 +50,7 @@ export default function AuthScreen({ onLoggedIn }) {
   const rules = checkPassword(password);
   const mismatch = registering && repeat.length > 0 && repeat !== password;
   const canSubmit = !busy && username.trim() && password
-    && (!registering || (isPasswordValid(password) && repeat === password))
-    && (!needTotp || /^\d{6}$/.test(totp));
+    && (!registering || (isPasswordValid(password) && repeat === password));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -63,12 +60,11 @@ export default function AuthScreen({ onLoggedIn }) {
     try {
       const user = registering
         ? await api.register(username.trim(), password, invite)
-        : await api.login(username.trim(), password, needTotp ? totp : undefined, remember);
+        : await api.login(username.trim(), password, remember);
       if (invite) dropInviteFromUrl();
       onLoggedIn(user);
     } catch (err) {
       const code = err instanceof ApiError ? err.code : 'UNKNOWN';
-      if (code === 'TOTP_REQUIRED') setNeedTotp(true);
       if (code === 'INVITE_INVALID') {
         setInviteState('invalid');
         setRepeat('');
@@ -123,13 +119,6 @@ export default function AuthScreen({ onLoggedIn }) {
           </>
         )}
 
-        {needTotp && !registering && (
-          <label className="field">
-            <span>{t('auth.totp')}</span>
-            <input value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric" autoComplete="one-time-code" autoFocus />
-          </label>
-        )}
 
         {!registering && (
           <label className="remember">

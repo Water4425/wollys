@@ -7,9 +7,6 @@ import java.util.Map;
 import org.Water4425.auth.AuthDtos.LoginRequest;
 import org.Water4425.auth.AuthDtos.PolicyView;
 import org.Water4425.auth.AuthDtos.RegisterRequest;
-import org.Water4425.auth.AuthDtos.TotpCodeRequest;
-import org.Water4425.auth.AuthDtos.TotpDisableRequest;
-import org.Water4425.auth.AuthDtos.TotpSetupView;
 import org.Water4425.auth.AuthDtos.UserView;
 import org.Water4425.admin.InviteService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,7 +33,7 @@ public class AuthController {
 
     @GetMapping("/policy")
     public PolicyView policy() {
-        return new PolicyView(PasswordPolicy.MIN_LENGTH, PasswordPolicy.MAX_BYTES, true, true, true, props.totpEnabled());
+        return new PolicyView(PasswordPolicy.MIN_LENGTH, PasswordPolicy.MAX_BYTES, true, true, true);
     }
 
     @PostMapping("/register")
@@ -48,7 +45,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public UserView login(@RequestBody LoginRequest req, HttpServletRequest http, HttpServletResponse response) {
-        User user = auth.login(req.username(), req.password(), req.totpCode(), http.getRemoteAddr());
+        User user = auth.login(req.username(), req.password(), http.getRemoteAddr());
         startSession(http, user);
         if (Boolean.TRUE.equals(req.rememberMe())) rememberMe.remember(user.getId(), response);
         return UserView.of(user);
@@ -73,20 +70,6 @@ public class AuthController {
         return UserView.of(auth.get(AuthInterceptor.requireUserId(http)));
     }
 
-    @PostMapping("/totp/setup")
-    public TotpSetupView totpSetup(HttpServletRequest http) {
-        return auth.startTotpSetup(AuthInterceptor.requireUserId(http));
-    }
-
-    @PostMapping("/totp/enable")
-    public UserView totpEnable(@RequestBody TotpCodeRequest req, HttpServletRequest http) {
-        return UserView.of(auth.confirmTotp(AuthInterceptor.requireUserId(http), req.code()));
-    }
-
-    @PostMapping("/totp/disable")
-    public UserView totpDisable(@RequestBody TotpDisableRequest req, HttpServletRequest http) {
-        return UserView.of(auth.disableTotp(AuthInterceptor.requireUserId(http), req.password(), req.code()));
-    }
 
     private static void startSession(HttpServletRequest http, User user) {
         HttpSession existing = http.getSession(false);

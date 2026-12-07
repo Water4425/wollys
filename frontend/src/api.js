@@ -35,12 +35,10 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
 export const api = {
   policy: () => request('GET', '/api/auth/policy'),
   me: () => request('GET', '/api/auth/me'),
-  login: (username, password, totpCode, rememberMe) =>
-    request('POST', '/api/auth/login', { username, password, totpCode, rememberMe }),
+  login: (username, password, rememberMe) => request('POST', '/api/auth/login', { username, password, rememberMe }),
   register: (username, password, invite) => request('POST', '/api/auth/register', { username, password, invite }),
   checkInvite: (token) => request('GET', `/api/auth/invite/${encodeURIComponent(token)}`),
   logout: () => request('POST', '/api/auth/logout', {}),
-  totpSetup: () => request('POST', '/api/auth/totp/setup', {}),
   loadGame: () => request('GET', '/api/game/save'),
   saveGame: (json, keepalive = false) => request('PUT', '/api/game/save', json, { raw: true, keepalive }),
   deleteGame: () => request('DELETE', '/api/game/save'),

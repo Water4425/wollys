@@ -17,7 +17,7 @@ The game is in English, Dutch and Russian (picker in the top bar).
 - `frontend/`: React 19 + react-three-fiber (three.js), built with Vite. The whole simulation is in
   `src/game/engine.js` (plain JavaScript, unit tested); every tunable number is in `src/game/catalog.js`.
 - `backend/`: Spring Boot 4 on Java 25 with an H2 database. It handles accounts (bcrypt, password
-  rules, login rate limit, optional TOTP) and stores one save game per user as JSON.
+  rules, login rate limit, invites, remember me) and stores one save game per user as JSON.
 
 ## Requirements
 
@@ -65,7 +65,7 @@ Tests:
 
 ```sh
 cd frontend && npm test     # game engine and password rules
-cd backend && mvn test      # auth, password policy, TOTP
+cd backend && mvn test      # accounts, invites, password policy
 ```
 
 `WOLLY_API=http://localhost:8091 npm run dev` points the dev server at a backend on another port.
@@ -137,23 +137,6 @@ deleting the user ends it.
 **Delete** removes the account and its saved store; if that person is logged in, they are logged
 out at their next request. Nobody can delete their own account, so at least one administrator
 always remains.
-
-## Turning on two-factor login (TOTP) later
-
-TOTP is implemented in the backend but switched off, and the account menu shows a greyed-out
-“2FA coming soon” button. To turn it on:
-
-1. Set `wolly.totp-enabled=true` in `backend/src/main/resources/application.properties`
-   (or start with `--wolly.totp-enabled=true`). `wolly.totp-issuer` is the name shown in
-   authenticator apps.
-2. Build the enable flow in the account menu (`frontend/src/ui/TopBar.jsx`):
-   `POST /api/auth/totp/setup` returns `{secret, otpauthUri}`, so show the URI as a QR code. Then
-   `POST /api/auth/totp/enable` with `{code}` confirms it. `POST /api/auth/totp/disable` takes
-   `{password, code}`. The login screen already asks for a code once the server answers `TOTP_REQUIRED`.
-3. **The TOTP secret is stored unencrypted** in the `users` table. Anyone with a copy of the
-   database file can generate codes. Before turning TOTP on for real users, encrypt the column
-   (for example with a JPA `AttributeConverter` and a key from an environment variable) and
-   protect the database file and its backups.
 
 ## HTTPS: secure session cookie
 
