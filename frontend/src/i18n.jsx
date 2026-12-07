@@ -960,9 +960,13 @@ const FLAGS = { en: '🇬🇧', nl: '🇳🇱', ru: '🇷🇺' };
 export function LangToggle() {
   const { lang, setLang, t } = useI18n();
   return (
-    <select className="lang-select" value={lang} onChange={(e) => setLang(e.target.value)} aria-label={t('lang.switch')}
-      title={t('lang.switch')}>
-      {LANGS.map((l) => <option key={l} value={l}>{FLAGS[l]} {DICTS[l]['lang.name']}</option>)}
+    // translate="no": browser auto-translation must not turn "English" into "Engels" and so on;
+    // each language is named in its own language on purpose
+    <select className="lang-select notranslate" translate="no" value={lang} onChange={(e) => setLang(e.target.value)}
+      aria-label={t('lang.switch')} title={t('lang.switch')}>
+      {LANGS.map((l) => (
+        <option key={l} value={l} lang={l} translate="no">{FLAGS[l]} {DICTS[l]['lang.name']}</option>
+      ))}
     </select>
   );
 }
