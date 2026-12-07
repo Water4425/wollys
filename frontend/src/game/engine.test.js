@@ -891,3 +891,15 @@ test('space: if the escorting guard is let go, the prisoner goes back in and the
   assert.equal(g.s.cash, cash);
   assert.equal(g.rocketBusy(), false);
 });
+
+test('a new rival opens a little way from your store, where you can see it', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = new Game(null, { random: seeded(seed) });
+    assert.ok(g.spawnRival());
+    const r = g.s.rivals[0];
+    const plotsW = 20; // plots across the lot
+    const d = Math.min(...r.plots.flatMap((id) => g.s.land.map((own) =>
+      Math.abs((id % plotsW) - (own % plotsW)) + Math.abs(Math.floor(id / plotsW) - Math.floor(own / plotsW)))));
+    assert.ok(d >= 2 && d <= 4, `seed ${seed}: ${d} plots away`);
+  }
+});

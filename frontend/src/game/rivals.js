@@ -100,27 +100,54 @@ export const rivalMethods = {
     return [{ x: start.x + 0.5, z: SIDEWALK_Z }, ...path.map((c) => (c.z === LOT_D ? { x: c.x + 0.5, z: LOT_D + 0.6 } : center(c)))];
   },
 
-  /** Free plots a rival could take: two side by side, reachable from the street. */
+  /**
+   * Free plots a rival could take: two side by side. Rivals like to open a little way from your
+   * store (2 to 4 plots off, where you can see them), not right against it and not out of sight in a
+   * far corner of the lot; the street side is the best spot.
+   */
   rivalSites() {
     const free = (px, pz) => px >= 0 && pz >= 0 && px < PLOTS_W && pz < PLOTS_D
       && this.plotStatus(px, pz) === 'buyable';
-    const touchesYou = (px, pz) => DIRS.some(([dx, dz]) => this.plotStatus(px + dx, pz + dz) === 'owned');
+    // distance in plots from your land (breadth-first over the whole lot)
+    const dist = new Array(PLOTS_W * PLOTS_D).fill(Infinity);
+    const q = [];
+    for (const id of this.s.land) {
+      dist[id] = 0;
+      q.push(id);
+    }
+    for (let i = 0; i < q.length; i++) {
+      const px = q[i] % PLOTS_W;
+      const pz = Math.floor(q[i] / PLOTS_W);
+      for (const [dx, dz] of DIRS) {
+        const nx = px + dx;
+        const nz = pz + dz;
+        if (nx < 0 || nz < 0 || nx >= PLOTS_W || nz >= PLOTS_D) continue;
+        const n = nz * PLOTS_W + nx;
+        if (dist[n] !== Infinity) continue;
+        dist[n] = dist[q[i]] + 1;
+        q.push(n);
+      }
+    }
     const sites = [];
     for (let pz = 0; pz < PLOTS_D; pz++) {
       for (let px = 0; px < PLOTS_W; px++) {
         for (const [dx, dz] of [[1, 0], [0, 1]]) {
           if (!free(px, pz) || !free(px + dx, pz + dz)) continue;
           const plots = [pz * PLOTS_W + px, (pz + dz) * PLOTS_W + px + dx];
-          const near = touchesYou(px, pz) || touchesYou(px + dx, pz + dz);
-          sites.push({ plots, near, front: pz + dz === PLOTS_D - 1 });
+          const d = Math.min(dist[plots[0]], dist[plots[1]]);
+          sites.push({ plots, d, front: pz + dz === PLOTS_D - 1 });
         }
       }
     }
-    // keep away from your store when there is room; the street side is the best spot
-    const away = sites.filter((s) => !s.near);
-    const pool = away.length ? away : sites;
-    const front = pool.filter((s) => s.front);
-    return front.length && this.random() < 0.6 ? front : pool;
+    const pick = (list) => {
+      const front = list.filter((x) => x.front);
+      return front.length && this.random() < 0.6 ? front : list;
+    };
+    const close = sites.filter((x) => x.d >= 2 && x.d <= 4);
+    if (close.length) return pick(close);
+    const away = sites.filter((x) => x.d >= 2);
+    if (away.length) return pick(away.sort((m, n) => m.d - n.d).slice(0, 12));
+    return pick(sites);
   },
 
   /** The cell of a rival store that people walk in through, and the side it opens to. */
@@ -191,7 +218,7 @@ export const rivalMethods = {
     if (s.rivals.length >= RIVALS.max) return false;
     const sites = this.rivalSites();
     // try a few sites; the owner must be able to walk there
-    for (let tries = 0; tries < 8 && sites.length; tries++) {
+    while (sites.length) {
       const site = sites.splice(Math.floor(this.random() * sites.length), 1)[0];
       const id = s.nextRivalId++;
       const used = new Set(s.rivals.map((r) => r.name));
