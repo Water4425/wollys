@@ -6,25 +6,19 @@ import org.junit.jupiter.api.Test;
 
 class PasswordPolicyTest {
     @Test
-    void acceptsStrongPassword() {
-        assertThat(PasswordPolicy.violations("Wolly-Bear-2026")).isEmpty();
+    void anyPasswordIsAllowed() {
+        assertThat(PasswordPolicy.violations("a")).isEmpty();
+        assertThat(PasswordPolicy.violations("coolpassword123")).isEmpty();
+        assertThat(PasswordPolicy.violations("wachtwoord met spaties")).isEmpty();
     }
 
     @Test
-    void reportsEachMissingRule() {
-        assertThat(PasswordPolicy.violations("short")).contains(
-                PasswordPolicy.TOO_SHORT, PasswordPolicy.NO_UPPERCASE, PasswordPolicy.NO_DIGIT, PasswordPolicy.NO_SPECIAL);
-        assertThat(PasswordPolicy.violations("alllowercase1!")).containsExactly(PasswordPolicy.NO_UPPERCASE);
-        assertThat(PasswordPolicy.violations("NoDigitsHere!")).containsExactly(PasswordPolicy.NO_DIGIT);
-        assertThat(PasswordPolicy.violations("NoSpecial123")).containsExactly(PasswordPolicy.NO_SPECIAL);
-    }
-
-    @Test
-    void enforcesBcryptByteLimit() {
-        String seventyTwo = "A1!" + "a".repeat(69);
+    void onlyEmptyAndOverTheBcryptLimitAreRefused() {
+        assertThat(PasswordPolicy.violations("")).containsExactly(PasswordPolicy.EMPTY);
+        assertThat(PasswordPolicy.violations(null)).containsExactly(PasswordPolicy.EMPTY);
+        String seventyTwo = "a".repeat(72);
         assertThat(PasswordPolicy.violations(seventyTwo)).isEmpty();
         assertThat(PasswordPolicy.violations(seventyTwo + "a")).containsExactly(PasswordPolicy.TOO_LONG);
-        // multi-byte characters count by bytes: 30 x "é" (2 bytes) + 13 = 73 bytes
-        assertThat(PasswordPolicy.violations("A1!" + "é".repeat(30) + "aaaaaaaaaa")).contains(PasswordPolicy.TOO_LONG);
+        assertThat(PasswordPolicy.violations("é".repeat(37))).containsExactly(PasswordPolicy.TOO_LONG); // 74 bytes
     }
 }

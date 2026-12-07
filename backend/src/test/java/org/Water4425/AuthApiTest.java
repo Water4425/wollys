@@ -210,7 +210,10 @@ class AuthApiTest {
     @Test
     void addUserCommandCreatesAccountsAndAdministrators() throws Exception {
         assertThat(addUser.execute(new DefaultApplicationArguments(
-                "--adduser", "--username=john", "--password=coolpassword123", "--administrator=true"))).isEqualTo(1);
+                "--adduser", "--username=john", "--password=", "--administrator=true"))).isEqualTo(1); // empty
+        assertThat(addUser.execute(new DefaultApplicationArguments(
+                "--adduser", "--username=simple", "--password=coolpassword123"))).isZero(); // no rules any more
+        login("simple", "coolpassword123");
         assertThat(addUser.execute(new DefaultApplicationArguments(
                 "--adduser", "--username=john", "--password=Cool-password-123", "--administrator=true"))).isZero();
         assertThat(addUser.execute(new DefaultApplicationArguments(

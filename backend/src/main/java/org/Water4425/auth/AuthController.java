@@ -33,7 +33,7 @@ public class AuthController {
 
     @GetMapping("/policy")
     public PolicyView policy() {
-        return new PolicyView(PasswordPolicy.MIN_LENGTH, PasswordPolicy.MAX_BYTES, true, true, true);
+        return new PolicyView(PasswordPolicy.MAX_BYTES);
     }
 
     @PostMapping("/register")

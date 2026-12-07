@@ -81,7 +81,7 @@ public class AuthService {
         if (configuredPassword == null) return;
         List<String> problems = PasswordPolicy.violations(configuredPassword);
         if (!problems.isEmpty()) {
-            throw new IllegalStateException("WOLLY_ADMIN_PASSWORD does not meet the password rules: " + problems);
+            throw new IllegalStateException("WOLLY_ADMIN_PASSWORD is not usable (empty or over 72 bytes): " + problems);
         }
         if (existing == null) {
             users.save(new User(User.ADMIN_NAME, encoder.encode(configuredPassword), true));

@@ -15,7 +15,6 @@ public final class AuthDtos {
 
     public record InviteCheck(boolean valid, java.time.Instant expiresAt) {}
 
-    public record PolicyView(int minLength, int maxBytes, boolean requireUppercase,
-                             boolean requireDigit, boolean requireSpecial) {}
+    public record PolicyView(int maxBytes) {}
 
 }

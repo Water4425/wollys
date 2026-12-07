@@ -16,8 +16,8 @@ The game is in English, Dutch and Russian (picker in the top bar).
 
 - `frontend/`: React 19 + react-three-fiber (three.js), built with Vite. The whole simulation is in
   `src/game/engine.js` (plain JavaScript, unit tested); every tunable number is in `src/game/catalog.js`.
-- `backend/`: Spring Boot 4 on Java 25 with an H2 database. It handles accounts (bcrypt, password
-  rules, login rate limit, invites, remember me) and stores one save game per user as JSON.
+- `backend/`: Spring Boot 4 on Java 25 with an H2 database. It handles accounts (bcrypt,
+  login rate limit, invites, remember me) and stores one save game per user as JSON.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ The game is in English, Dutch and Russian (picker in the top bar).
 ./run.sh --no-build   # start again without rebuilding
 ./run.sh dev          # backend + Vite dev server with hot reload on http://localhost:5173
 ./run.sh test         # run all tests
-./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true
+./run.sh --adduser --username=john --password='coolpassword123' --administrator=true
 ```
 
 The script checks for Java 25, Maven and Node.js, installs the frontend packages the first
@@ -41,7 +41,7 @@ There are no accounts at first. Create an administrator (this also works while t
 then log in with it; see [Accounts and invites](#accounts-and-invites):
 
 ```sh
-./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true
+./run.sh --adduser --username=john --password='coolpassword123' --administrator=true
 ```
 
 ## Development
@@ -64,8 +64,8 @@ Open http://localhost:5173. Vite forwards every `/api` request to port 8080.
 Tests:
 
 ```sh
-cd frontend && npm test     # game engine and password rules
-cd backend && mvn test      # accounts, invites, password policy
+cd frontend && npm test     # game engine and password check
+cd backend && mvn test      # accounts, invites, passwords
 ```
 
 `WOLLY_API=http://localhost:8091 npm run dev` points the dev server at a backend on another port.
@@ -106,12 +106,12 @@ default.
 **Creating accounts from the command line.** Without an invite, and also while the server runs:
 
 ```sh
-./run.sh --adduser --username=john --password='Cool-password-1' --administrator=true  # an administrator
-./run.sh --adduser --username=anna --password='Cool-password-1'                       # a player
+./run.sh --adduser --username=john --password='coolpassword123' --administrator=true  # an administrator
+./run.sh --adduser --username=anna --password='coolpassword123'                       # a player
 ```
 
-The password must meet the normal rules: at least 10 characters, a capital letter, a number and a
-special character. Until an administrator exists, the server log says how to create one.
+Any password is allowed; it only may not be empty or longer than 72 bytes (the limit of bcrypt,
+which hashes the passwords). Until an administrator exists, the server log says how to create one.
 
 **Optional: `WOLLY_ADMIN_PASSWORD`.** Starting with `WOLLY_ADMIN_PASSWORD='Choose-a-strong-1!' ./run.sh`
 creates an administrator named **Administrator** with that password, and resets its password at

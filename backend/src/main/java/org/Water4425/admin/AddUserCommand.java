@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /**
  * Creates an account from the command line, without an invite, then exits:
  * <pre>
- *   ./run.sh --adduser --username=john --password='Cool-password-123' [--administrator=true]
+ *   ./run.sh --adduser --username=john --password=secret [--administrator=true]
  *   java -jar wolly-store.jar --adduser --username=... --password=... [--administrator=true]
  * </pre>
  * It works while the server is running (the database is opened in shared mode).
@@ -84,20 +84,11 @@ public class AddUserCommand implements ApplicationRunner {
         return switch (e.code()) {
             case "USERNAME_TAKEN" -> "that username is already taken.";
             case "INVALID_USERNAME" -> "the username must be 3-24 characters: letters, digits, . _ -";
-            case "WEAK_PASSWORD" -> "the password needs " + String.join(", ", e.details().stream()
-                    .map(AddUserCommand::rule).toList()) + ".";
+            case "WEAK_PASSWORD" -> e.details().contains(PasswordPolicy.EMPTY)
+                    ? "the password is empty."
+                    : "the password is longer than " + PasswordPolicy.MAX_BYTES + " bytes (the bcrypt limit).";
             default -> e.code();
         };
     }
 
-    private static String rule(String violation) {
-        return switch (violation) {
-            case PasswordPolicy.TOO_SHORT -> "at least " + PasswordPolicy.MIN_LENGTH + " characters";
-            case PasswordPolicy.TOO_LONG -> "at most " + PasswordPolicy.MAX_BYTES + " bytes";
-            case PasswordPolicy.NO_UPPERCASE -> "a capital letter";
-            case PasswordPolicy.NO_DIGIT -> "a number";
-            case PasswordPolicy.NO_SPECIAL -> "a special character (like ! ? # -)";
-            default -> violation;
-        };
-    }
 }

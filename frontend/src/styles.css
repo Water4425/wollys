@@ -140,9 +140,6 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .auth-plain .btn { margin-top: 0.4em; border-radius: 6px; border-color: #bbb; background: #fff; }
 .auth-plain .btn:hover:not(:disabled) { background: #eee; box-shadow: none; }
 .auth-switch { display: block; margin: 1em auto 0; color: #555; font-size: 0.9em; }
-.pw-checklist { list-style: none; padding: 0; margin: -0.2em 0 0.4em; text-align: left; font-size: 0.88em; }
-.pw-checklist li.ok { color: #2e7d32; }
-.pw-checklist li.bad { color: #777; }
 
 /* ---------- game layout ---------- */
 

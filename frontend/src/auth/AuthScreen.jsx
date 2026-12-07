@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api.js';
 import { LangToggle, useI18n } from '../i18n.jsx';
-import { checkPassword, isPasswordValid } from './passwordPolicy.js';
+import { byteLength, isPasswordValid, MAX_BYTES } from './passwordPolicy.js';
 
 /** The invite token from a link like https://host/?invite=TOKEN, if any. */
 function inviteFromUrl() {
@@ -47,7 +47,7 @@ export default function AuthScreen({ onLoggedIn }) {
     if (inviteState === 'invalid') dropInviteFromUrl();
   }, [inviteState]);
 
-  const rules = checkPassword(password);
+  const tooLong = byteLength(password) > MAX_BYTES;
   const mismatch = registering && repeat.length > 0 && repeat !== password;
   const canSubmit = !busy && username.trim() && password
     && (!registering || (isPasswordValid(password) && repeat === password));
@@ -105,11 +105,7 @@ export default function AuthScreen({ onLoggedIn }) {
 
         {registering && (
           <>
-            <ul className="pw-checklist">
-              {rules.map((r) => (
-                <li key={r.id} className={r.ok ? 'ok' : 'bad'}>{r.ok ? '✔' : '✘'} {t(r.key, r.vars)}</li>
-              ))}
-            </ul>
+            {tooLong && <small className="error-text">{t('pw.maxBytes', { max: MAX_BYTES, n: byteLength(password) })}</small>}
             <label className="field">
               <span>{t('auth.passwordRepeat')}</span>
               <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)}
