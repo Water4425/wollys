@@ -1,7 +1,7 @@
 import { useI18n } from '../i18n.jsx';
 import { BEAR_COLORS, BEAR_KEYS, FURNITURE_KEYS } from '../game/catalog.js';
 
-export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴' };
+export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴', checkpoint: '🚨' };
 
 export function Swatch({ color }) {
   return <span className="swatch" style={{ background: BEAR_COLORS[color].hex }} />;

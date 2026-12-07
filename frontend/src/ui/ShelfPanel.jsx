@@ -4,9 +4,10 @@ import { BEAR_COLORS, BEAR_KEYS, FURNITURE } from '../game/catalog.js';
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 
-function PriceRow({ game, f, color }) {
+/** The shelf price of a colour. It applies to every shelf (also used in the computer). */
+export function PriceRow({ game, color, label = true }) {
   const { t, money } = useI18n();
-  const price = game.priceOf(f, color);
+  const price = game.priceOf(color);
   const [text, setText] = useState(String(price));
   const [editing, setEditing] = useState(false);
   useEffect(() => {
@@ -15,13 +16,13 @@ function PriceRow({ game, f, color }) {
   const def = BEAR_COLORS[color];
   const commit = () => {
     setEditing(false);
-    if (!game.setPrice(f.id, color, text.replace(',', '.'))) setText(String(price));
+    if (!game.setPrice(color, text.replace(',', '.'))) setText(String(price));
   };
   const margin = price - def.cost;
   const tooHigh = price > def.suggested * 1.3;
   return (
     <tr>
-      <td><Swatch color={color} /> {t(`bear.${color}`)}</td>
+      <td>{label ? <><Swatch color={color} /> {t(`bear.${color}`)}</> : t('shelf.priceLabel')}</td>
       <td>
         <span className="price-input">€
           <input type="number" min="0" step="0.5" value={text}
@@ -30,7 +31,7 @@ function PriceRow({ game, f, color }) {
         </span>
       </td>
       <td className="muted small-text">
-        <button className="link" onClick={() => game.setPrice(f.id, color, def.suggested)}>{t('shelf.suggested', { p: money(def.suggested) })}</button>
+        <button className="link" onClick={() => game.setPrice(color, def.suggested)}>{t('shelf.suggested', { p: money(def.suggested) })}</button>
       </td>
       <td className={`small-text ${margin < 0 ? 'neg' : tooHigh ? 'warn' : 'pos'}`}>{t('shelf.margin', { m: money(margin) })}</td>
     </tr>
@@ -53,7 +54,8 @@ export default function ShelfPanel({ game, id, onClose, onMove }) {
   const def = FURNITURE[f.type];
   const filled = f.slots.filter(Boolean).length;
   const onShelf = [...new Set(f.slots.filter(Boolean))];
-  const priceColors = [...onShelf, ...BEAR_KEYS.filter((k) => !onShelf.includes(k))];
+  // colours on this shelf first, then the ones in the stockroom (all prices are in the computer too)
+  const priceColors = [...onShelf, ...BEAR_KEYS.filter((k) => !onShelf.includes(k) && inv[k] > 0)];
 
   const footer = (
     <div className="row">
@@ -102,9 +104,10 @@ export default function ShelfPanel({ game, id, onClose, onMove }) {
           </section>
           <section>
             <h3>{t('shelf.prices')}</h3>
+            <p className="muted small-text">{t('shelf.pricesAll')}</p>
             <table className="table prices">
               <tbody>
-                {priceColors.map((k) => <PriceRow key={k} game={game} f={f} color={k} />)}
+                {priceColors.map((k) => <PriceRow key={k} game={game} color={k} />)}
               </tbody>
             </table>
           </section>

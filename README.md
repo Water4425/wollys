@@ -2,14 +2,19 @@
 
 A small 3D shop tycoon game: run your own Wolly bear store. Order bears and shelves at the
 computer in your home, unpack the deliveries, stock the shelves, set prices, serve customers at
-the register, hire staff and expand. Every Sunday evening the rent, electricity and wages are due.
+the register, hire staff and buy land to grow the store. Every Sunday evening the rent, electricity and wages are due.
 
 Beyond buying and selling there is more to manage:
 
 - **Daily events**: a colour that is trending, a supplier sale, a rainy day, a tour bus, payday.
 - **Marketing**: flyers, newspaper and radio ads bring more customers for a few days.
 - **Special orders**: customers ask for a batch of bears by a deadline and pay a premium.
-- **Shoplifting and litter**: hire a security guard and a cleaner, or deal with it yourself.
+- **Land**: the store stands on a lot of 2 × 2 m plots. Buy plots next to it (in the computer's
+  Store tab) to grow it in any shape; walls follow the land you own.
+- **Twelve Wolly colours**, each with one shelf price you choose (in the computer or on a shelf).
+- **Shoplifting and litter**: a security guard walks around the store and catches the thieves they
+  spot; a security checkpoint by the door sets off an alarm, and the guard catches everyone who
+  sets it off. A cleaner picks up litter.
 - **Bank loans** with weekly interest, and **goals** that pay cash rewards.
 
 The game is in English, Dutch and Russian (picker in the top bar).
@@ -71,8 +76,10 @@ cd backend && mvn test      # accounts, invites, passwords
 `WOLLY_API=http://localhost:8091 npm run dev` points the dev server at a backend on another port.
 
 In development builds the game is available in the browser console as `window.wolly`.
-Both development and production builds have a money cheat: `addMoney(1000)` (use a negative
-number to take money away). It shows up in the ledger as “Cheat”.
+Both development and production builds have a money cheat for every player, administrator or
+not: `addMoney(1000)` in the browser console (a negative number takes money away). It saves the
+game right away, prints the new cash and shows up in the ledger as “Cheat”. After updating, restart
+the server (Ctrl+C, then `./run.sh`) and reload the page, or the browser keeps running the old game.
 
 ## Building one jar
 
@@ -163,13 +170,15 @@ The bears are built from spheres by default (`frontend/src/game/Bear.jsx`). To u
 ## Tuning the game
 
 All game numbers (prices, wholesale costs, demand per colour, wages, rent, customers per hour,
-expansion costs, and so on) are in `frontend/src/game/catalog.js`.
+land prices (`LAND`), and so on) are in `frontend/src/game/catalog.js`.
 Events, ads, special orders, litter, loans and goals each have their own block there
 (`DAILY_EVENTS`, `MARKETING`, `SPECIAL_ORDERS`, `LITTER`, `LOANS`, `GOALS`).
 `frontend/scripts/economy-sim.mjs` plays six weeks with a simple strategy and prints the weekly
 numbers: `cd frontend && node scripts/economy-sim.mjs "$PWD" [normal|cashier]`.
 Shoplifting is tuned with `THEFT` there: the chance a customer is a thief (higher in bigger
-stores), how many bears they grab, and how often a security guard catches them. As tuned, a player who keeps
+stores), how many bears they grab, how far a guard sees and how often they catch a thief they
+spot, the reach of a checkpoint and how often its alarm alone makes a thief drop the bears. As tuned, a player who keeps
 four colours in stock makes roughly €100–350 profit in week 1 and €400–1,800 a week after that,
 plus goal rewards.
-Weekly fixed costs are about €660 before staff, and the first expansion costs €2,500.
+Weekly fixed costs are about €660 before staff, plus €65 rent per plot of land bought. The first
+plot costs €700 and every next one €120 more. Saves from before land move onto the new lot.

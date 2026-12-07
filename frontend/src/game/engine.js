@@ -5,13 +5,36 @@
 
 import {
   BANKRUPT_LIMIT, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
-  DELIVERY_MINUTES, DEPTH, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, EXPANSIONS, EXPANSION_WIDTH, FURNITURE,
+  DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
-  QUEUE_PATIENCE, START_CASH, START_REPUTATION, START_WIDTH, THEFT, WALK_SPEED,
+  QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
   DAILY_EVENTS, GOALS, LITTER, LOANS, MARKETING, SPECIAL_ORDERS,
 } from './catalog.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+const PLOTS_W = LOT_W / PLOT;
+const PLOTS_D = LOT_D / PLOT;
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** Plot numbers are pz * PLOTS_W + px. */
+export function plotId(px, pz) {
+  return pz * PLOTS_W + px;
+}
+
+/** The home stands on these plots; they can never be bought. */
+export function isHomePlot(px, pz) {
+  return px * PLOT < HOME_W && pz * PLOT < STORE_Z0;
+}
+
+/** The plots of the starting store. */
+function startLand() {
+  const out = [];
+  for (let pz = STORE_Z0 / PLOT; pz < PLOTS_D; pz++) {
+    for (let px = 0; px < STORE_START_W / PLOT; px++) out.push(plotId(px, pz));
+  }
+  return out;
+}
+const START_PLOTS = startLand().length;
 const round2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -37,9 +60,10 @@ export function newState() {
     cash: START_CASH,
     day: 1,
     minute: DAY_START,
-    width: START_WIDTH,
-    depth: DEPTH,
-    expansions: 0,
+    width: LOT_W, // the whole lot; what you own is in `land`
+    depth: LOT_D,
+    land: startLand(),
+    prices: {}, // shelf price per colour (the suggested price when not set)
     reputation: START_REPUTATION,
     furniture: [],
     inventory: { bears, furniture },
@@ -64,6 +88,28 @@ export function newState() {
 
 /** Fill in fields that older saves may lack. */
 function migrate(saved) {
+  saved = { ...saved };
+  if (!saved.land) {
+    // version 1: a rectangle of `width` × 6 from z = 0, grown by `expansions` of two columns.
+    // It becomes the front of the new lot; everything inside moves back by STORE_Z0.
+    const oldWidth = saved.width ?? STORE_START_W;
+    const land = [];
+    for (let pz = STORE_Z0 / PLOT; pz < PLOTS_D; pz++) {
+      for (let px = 0; px < Math.min(oldWidth, LOT_W) / PLOT; px++) land.push(plotId(px, pz));
+    }
+    saved.land = land;
+    saved.furniture = (saved.furniture ?? []).map((f) => ({ ...f, z: f.z + STORE_Z0 }));
+    saved.litter = (saved.litter ?? []).map((l) => ({ ...l, z: l.z + STORE_Z0 }));
+    // one price per colour now: keep the first shelf price set for each colour
+    const prices = {};
+    for (const f of saved.furniture) for (const [k, p] of Object.entries(f.prices ?? {})) prices[k] ??= p;
+    saved.prices = { ...prices, ...(saved.prices ?? {}) };
+    saved.goalsDone = (saved.goalsDone ?? []).map((g) => ({ expand1: 'land1', expand4: 'land12' }[g] ?? g));
+    delete saved.expansions;
+  }
+  saved.width = LOT_W;
+  saved.depth = LOT_D;
+  saved.version = SAVE_VERSION;
   const s = { ...newState(), ...saved };
   s.inventory = {
     bears: { ...newState().inventory.bears, ...(saved.inventory?.bears ?? {}) },
@@ -73,7 +119,7 @@ function migrate(saved) {
   s.weekStats = { ...emptyStats(), ...(saved.weekStats ?? {}) };
   s.totals = { ...emptyTotals(), ...(saved.totals ?? {}) };
   for (const f of s.furniture) {
-    f.prices ??= {};
+    delete f.prices;
     f.rev ??= 0;
     f.slots ??= new Array(FURNITURE[f.type].slots).fill(null);
   }
@@ -93,7 +139,7 @@ export class Game {
   constructor(saved, { random = Math.random } = {}) {
     this.s = saved ? migrate(saved) : newState();
     this.random = random;
-    this.rt = { customers: [], queue: [], staff: [], nextCid: 1 };
+    this.rt = { customers: [], queue: [], staff: [], nextCid: 1, alarms: {} };
     this.listeners = new Set();
     this.events = [];
     this.version = 0;
@@ -156,11 +202,84 @@ export class Game {
       register: { x: 0, z: d - 2 },
       checkout: { x: 1, z: d - 2 },
       queueLane: [{ x: 1, z: d - 2 }, { x: 1, z: d - 3 }, { x: 1, z: d - 4 }],
-      staffDoor: { x: 1, z: 0 },
+      staffDoor: { x: 1, z: STORE_Z0 },
       outsideDoor: { x: DOOR_X + 0.5, z: d + 0.9 },
       deliverySpot: { x: DOOR_X + 2.4, z: d + 1.1 },
-      homeSpot: { x: 1.5, z: -1.2 },
+      homeSpot: { x: 1.5, z: STORE_Z0 - 1.2 },
     };
+  }
+
+  // ---------- land ----------
+
+  /** Owned cells as a width × depth grid (1 = part of the store). Cached until land changes. */
+  ownedGrid() {
+    const key = this.s.land.join(',');
+    if (this._ownedKey !== key) {
+      const g = new Uint8Array(LOT_W * LOT_D);
+      for (const id of this.s.land) {
+        const px = id % PLOTS_W;
+        const pz = (id - px) / PLOTS_W;
+        for (let i = 0; i < PLOT; i++) for (let j = 0; j < PLOT; j++) g[(pz * PLOT + j) * LOT_W + px * PLOT + i] = 1;
+      }
+      this._owned = g;
+      this._ownedKey = key;
+    }
+    return this._owned;
+  }
+
+  ownsCell(x, z) {
+    return x >= 0 && z >= 0 && x < LOT_W && z < LOT_D && this.ownedGrid()[z * LOT_W + x] === 1;
+  }
+
+  ownedCells() {
+    const g = this.ownedGrid();
+    const out = [];
+    for (let i = 0; i < g.length; i++) if (g[i]) out.push({ x: i % LOT_W, z: Math.floor(i / LOT_W) });
+    return out;
+  }
+
+  plotsBought() {
+    return Math.max(0, this.s.land.length - START_PLOTS);
+  }
+
+  landPrice() {
+    return LAND.base + LAND.step * this.plotsBought();
+  }
+
+  /** 'owned', 'home', 'buyable' (touches the store) or 'far'. */
+  plotStatus(px, pz) {
+    if (this.s.land.includes(plotId(px, pz))) return 'owned';
+    if (isHomePlot(px, pz)) return 'home';
+    const touches = DIRS.some(([dx, dz]) => {
+      const nx = px + dx;
+      const nz = pz + dz;
+      return nx >= 0 && nz >= 0 && nx < PLOTS_W && nz < PLOTS_D && this.s.land.includes(plotId(nx, nz));
+    });
+    return touches ? 'buyable' : 'far';
+  }
+
+  plotsGrid() {
+    const rows = [];
+    for (let pz = 0; pz < PLOTS_D; pz++) {
+      rows.push(Array.from({ length: PLOTS_W }, (_, px) => ({ px, pz, status: this.plotStatus(px, pz) })));
+    }
+    return rows;
+  }
+
+  buyLand(px, pz) {
+    if (!this.isOpen || this.plotStatus(px, pz) !== 'buyable') return false;
+    const cost = this.landPrice();
+    if (this.s.cash < cost) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = round2(this.s.cash - cost);
+    this.s.land = [...this.s.land, plotId(px, pz)];
+    this.log('ledger.land', -cost);
+    this.notify('toast.landBought');
+    this.rerouteAll();
+    this.changed();
+    return true;
   }
 
   isReserved(x, z) {
@@ -169,8 +288,9 @@ export class Game {
     return same(L.door) || same(L.register) || same(L.staffDoor) || L.queueLane.some(same);
   }
 
+  /** Is (x, z) a cell of the store (land you own)? */
   inBounds(x, z) {
-    return x >= 0 && z >= 0 && x < this.s.width && z < this.s.depth;
+    return this.ownsCell(x, z);
   }
 
   cellsOf(type, x, z, rot) {
@@ -180,10 +300,12 @@ export class Game {
     return cells;
   }
 
-  /** Grid of blocked cells (register and furniture). */
+  /** Grid of blocked cells: land you do not own, the register and furniture. */
   blockedGrid(extra = null, ignoreId = null) {
     const { width, depth } = this.s;
+    const owned = this.ownedGrid();
     const g = new Uint8Array(width * depth);
+    for (let i = 0; i < g.length; i++) g[i] = owned[i] ? 0 : 1;
     const L = this.layout;
     g[L.register.z * width + L.register.x] = 1;
     const mark = (f) => {
@@ -287,8 +409,8 @@ export class Game {
 
   weeklyCosts() {
     const s = this.s;
-    const rent = COSTS.rentBase + COSTS.rentPerExpansion * s.expansions;
-    let power = COSTS.electricityBase + COSTS.electricityPerTile * s.width * s.depth
+    const rent = COSTS.rentBase + COSTS.rentPerPlot * this.plotsBought();
+    let power = COSTS.electricityBase + COSTS.electricityPerTile * s.land.length * PLOT * PLOT
       + COSTS.electricityPerEmployee * s.employees.length;
     for (const f of s.furniture) power += FURNITURE[f.type].power;
     const wages = s.employees.reduce((sum, e) => sum + EMPLOYEES[e.role].wage, 0);
@@ -299,8 +421,10 @@ export class Game {
     };
   }
 
+  /** The shelf price of a colour; the same on every shelf. (`f` is accepted for older callers.) */
   priceOf(f, color) {
-    return f.prices[color] ?? BEAR_COLORS[color].suggested;
+    if (typeof f === 'string') color = f;
+    return this.s.prices[color] ?? BEAR_COLORS[color].suggested;
   }
 
   // ---------- player actions ----------
@@ -366,7 +490,7 @@ export class Game {
     this.s.inventory.furniture[type]--;
     const f = {
       id: this.s.nextId++, type, x, z, rot,
-      slots: new Array(FURNITURE[type].slots).fill(null), prices: {}, restock: null, rev: 0,
+      slots: new Array(FURNITURE[type].slots).fill(null), restock: null, rev: 0,
     };
     this.s.furniture.push(f);
     this.rerouteAll();
@@ -451,12 +575,11 @@ export class Game {
     for (let i = 0; i < f.slots.length; i++) if (f.slots[i]) this.removeBear(id, i);
   }
 
-  setPrice(id, color, price) {
-    const f = this.findFurniture(id);
+  /** Set the shelf price of a colour, for every shelf. */
+  setPrice(color, price) {
     const p = round2(Number(price));
-    if (!f || !BEAR_COLORS[color] || !Number.isFinite(p) || p < 0 || p > 9999) return false;
-    f.prices[color] = p;
-    f.rev++;
+    if (!BEAR_COLORS[color] || !Number.isFinite(p) || p < 0 || p > 9999) return false;
+    this.s.prices = { ...this.s.prices, [color]: p };
     this.changed();
     return true;
   }
@@ -493,26 +616,6 @@ export class Game {
     if (!e) return false;
     this.s.employees = this.s.employees.filter((x) => x !== e);
     this.syncStaff();
-    this.changed();
-    return true;
-  }
-
-  nextExpansionCost() {
-    return EXPANSIONS[this.s.expansions] ?? null;
-  }
-
-  expand() {
-    const cost = this.nextExpansionCost();
-    if (cost === null || !this.isOpen) return false;
-    if (this.s.cash < cost) {
-      this.notify('toast.noCash', {}, 'bad');
-      return false;
-    }
-    this.s.cash = round2(this.s.cash - cost);
-    this.s.width += EXPANSION_WIDTH;
-    this.s.expansions++;
-    this.log('ledger.expansion', -cost);
-    this.notify('toast.expanded');
     this.changed();
     return true;
   }
@@ -691,7 +794,7 @@ export class Game {
       case 'orders': return s.totals.ordersDone;
       case 'staff': return s.employees.length;
       case 'caught': return s.totals.caught;
-      case 'expansions': return s.expansions;
+      case 'land': return this.plotsBought();
       case 'weekProfit': return Math.max(0, ...s.reports.map((r) => r.profit));
       default: return 0;
     }
@@ -714,7 +817,7 @@ export class Game {
 
   /** Chance that a new customer is a shoplifter. */
   theftChance() {
-    return THEFT.base + THEFT.perExpansion * this.s.expansions;
+    return THEFT.base + THEFT.perPlot * this.plotsBought();
   }
 
   hasCashier() {
@@ -767,7 +870,7 @@ export class Game {
     const shown = this.bearsOnDisplay();
     const display = shown === 0 ? 0.25 : Math.min(1.3, 0.5 + shown / 30);
     const repMul = 0.5 + this.s.reputation / 100;
-    const size = 1 + 0.08 * this.s.expansions;
+    const size = 1 + 0.027 * this.plotsBought();
     const event = DAILY_EVENTS[this.s.event?.key]?.customers ?? 1;
     const perHour = PEAK_CUSTOMERS_PER_HOUR * curve * display * repMul * size * (1 + this.appeal())
       * event * (1 + this.marketingBoost()) * (1 - this.litterPenalty());
@@ -837,8 +940,8 @@ export class Game {
   }
 
   pathToRandomSpot(from) {
-    const tx = Math.floor(this.random() * this.s.width);
-    const tz = Math.floor(this.random() * this.s.depth);
+    const cells = this.ownedCells();
+    const { x: tx, z: tz } = cells[Math.floor(this.random() * cells.length)];
     return this.findPath(from, (x, z) => Math.abs(x - tx) + Math.abs(z - tz) <= 1) ?? [from];
   }
 
@@ -914,6 +1017,7 @@ export class Game {
         break;
       }
       case 'steal':
+        if (this.watchThief(c)) break;
         if (this.move(c, dt)) this.resolveTheft(c);
         break;
       case 'pay':
@@ -990,25 +1094,61 @@ export class Game {
     c.path = [...inside.map(center), L.outsideDoor];
   }
 
-  /** The shoplifter reaches the door: caught by the guard, or gone with the bears. */
+  /**
+   * Checked every moment a shoplifter walks out. A checkpoint they pass sets off the alarm, and the
+   * guard on duty catches them; a patrolling guard who comes close may catch them too.
+   * Returns true when the thief was stopped.
+   */
+  watchThief(c) {
+    const s = this.s;
+    const guard = this.rt.staff.find((st) => st.role === 'guard');
+    if (!c.alarmed) {
+      const gate = s.furniture.find((f) => f.type === 'checkpoint'
+        && Math.hypot(f.x + 0.5 - c.x, f.z + 0.5 - c.z) <= THEFT.checkpointRange);
+      if (gate) {
+        c.alarmed = true;
+        this.rt.alarms[gate.id] = s.minute + 6;
+        if (guard) return this.catchThief(c, guard.name);
+        if (this.random() < THEFT.alarmDrop) {
+          for (const color of c.stolen) s.inventory.bears[color]++;
+          this.notify('toast.alarmDrop', { n: c.stolen.length });
+          c.stolen = [];
+          c.carrying = null;
+          this.leave(c);
+          return true;
+        }
+      }
+    }
+    if (guard && !c.spotted && Math.hypot(guard.x - c.x, guard.z - c.z) <= THEFT.guardSight) {
+      c.spotted = true; // one chance per thief
+      if (this.random() < THEFT.guardCatch) return this.catchThief(c, guard.name);
+    }
+    return false;
+  }
+
+  catchThief(c, name) {
+    const s = this.s;
+    for (const color of c.stolen) s.inventory.bears[color]++;
+    for (const st of [s.dayStats, s.weekStats]) st.caught++;
+    s.totals.caught++;
+    this.notify('toast.caught', { name, n: c.stolen.length });
+    c.stolen = [];
+    c.carrying = null;
+    this.leave(c);
+    this.dirty = true;
+    return true;
+  }
+
+  /** The shoplifter got out of the door with the bears. */
   resolveTheft(c) {
     const s = this.s;
-    const guard = this.s.employees.find((e) => e.role === 'guard');
     const n = c.stolen.length;
-    if (guard && this.random() < THEFT.guardCatch) {
-      for (const color of c.stolen) s.inventory.bears[color]++;
-      for (const st of [s.dayStats, s.weekStats]) st.caught++;
-      s.totals.caught++;
-      this.notify('toast.caught', { name: guard.name, n });
-      c.carrying = null;
-    } else {
-      const value = c.stolen.reduce((sum, color) => sum + BEAR_COLORS[color].cost, 0);
-      for (const st of [s.dayStats, s.weekStats]) {
-        st.stolen += n;
-        st.stolenValue = round2(st.stolenValue + value);
-      }
-      this.notify('toast.stolen', { n }, 'bad');
+    const value = c.stolen.reduce((sum, color) => sum + BEAR_COLORS[color].cost, 0);
+    for (const st of [s.dayStats, s.weekStats]) {
+      st.stolen += n;
+      st.stolenValue = round2(st.stolenValue + value);
     }
+    this.notify('toast.stolen', { n }, 'bad');
     c.stolen = [];
     this.leave(c);
     this.dirty = true;
@@ -1095,7 +1235,7 @@ export class Game {
         return { id: e.id, role: e.role, name: e.name, x: L.register.x + 0.3, z: L.register.z + 0.5, heading: Math.PI / 2, path: [] };
       }
       if (e.role === 'guard') {
-        return { id: e.id, role: e.role, name: e.name, ...this.guardSpot(), path: [] };
+        return { id: e.id, role: e.role, name: e.name, x: L.door.x + 0.5, z: L.door.z - 0.5, heading: Math.PI, path: [], timer: 0 };
       }
       return { id: e.id, role: e.role, name: e.name, x: L.homeSpot.x, z: L.homeSpot.z, heading: 0, path: [], task: null, timer: 0 };
     });
@@ -1111,7 +1251,7 @@ export class Game {
         continue;
       }
       if (st.role === 'guard') {
-        Object.assign(st, this.guardSpot());
+        this.patrol(st, dt);
         continue;
       }
       if (st.task?.phase === 'work') {
@@ -1134,15 +1274,27 @@ export class Game {
     }
   }
 
-  /** The guard stands on the sidewalk right of the door, looking at it. */
-  guardSpot() {
-    return { x: DOOR_X + 1.35, z: this.s.depth + 0.35, heading: -Math.PI / 2 };
+  /** The guard walks around the store: to a random spot (often near the door), looks around, moves on. */
+  patrol(st, dt) {
+    if (st.path.length) {
+      this.move(st, dt);
+      return;
+    }
+    st.timer -= dt;
+    if (st.timer > 0) return;
+    const L = this.layout;
+    const cells = this.ownedCells();
+    const target = this.random() < 0.35 ? L.door : cells[Math.floor(this.random() * cells.length)];
+    const path = this.findPath({ x: st.x, z: st.z },
+      (x, z) => Math.abs(x - target.x) + Math.abs(z - target.z) <= 1 && !(x === L.door.x && z === L.door.z));
+    st.path = path ? path.slice(1).map(center) : [];
+    st.timer = 3 + this.random() * 5;
   }
 
   /** Where a stocker's grid route starts, plus the steps to get onto the shop floor first. */
   staffEntry(st) {
     const L = this.layout;
-    if (st.z < 0) return { start: L.staffDoor, prefix: [{ x: L.staffDoor.x + 0.5, z: 0.2 }] };
+    if (this.atHome(st)) return { start: L.staffDoor, prefix: [{ x: L.staffDoor.x + 0.5, z: STORE_Z0 + 0.2 }] };
     if (st.z >= this.s.depth) return { start: L.door, prefix: [L.outsideDoor] };
     return { start: { x: st.x, z: st.z }, prefix: [] };
   }
@@ -1200,11 +1352,16 @@ export class Game {
   /** Nothing to do: wait at home. */
   sendHome(st, start, prefix) {
     const L = this.layout;
-    if (st.z >= 0) {
+    if (!this.atHome(st)) {
       const back = this.findPath(start, (x, z) => x === L.staffDoor.x && z === L.staffDoor.z) ?? [];
       st.task = { kind: 'home', target: 'home' };
-      st.path = [...prefix, ...back.map(center), { x: L.staffDoor.x + 0.5, z: -0.3 }, L.homeSpot];
+      st.path = [...prefix, ...back.map(center), { x: L.staffDoor.x + 0.5, z: STORE_Z0 - 0.3 }, L.homeSpot];
     }
+  }
+
+  /** In the home behind the store (not on the shop floor and not outside). */
+  atHome(st) {
+    return st.z < STORE_Z0 && st.x < HOME_W && !this.ownsCell(Math.floor(st.x), Math.floor(st.z));
   }
 
   finishStaffTask(st) {

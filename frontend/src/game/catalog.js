@@ -12,23 +12,41 @@ export const START_REPUTATION = 30;
 export const BANKRUPT_LIMIT = -1000; // below this after the weekly bills: game over
 export const DELIVERY_MINUTES = 60; // packages arrive one game hour after ordering
 
-export const START_WIDTH = 8;
-export const DEPTH = 6;
+/**
+ * The lot is LOT_W × LOT_D cells, split into PLOT × PLOT plots of land. The street is in front
+ * (z = LOT_D). Your home takes the back-left corner (HOME_PLOTS); the starting store is the
+ * front-left STORE_START_W × STORE_START_D cells. Any plot that touches the store can be bought.
+ */
+export const LOT_W = 16;
+export const LOT_D = 10;
+export const PLOT = 2;
+export const STORE_START_W = 8;
+export const STORE_START_D = 6;
+/** The store's back edge at the start; the home is behind it (z < STORE_Z0). */
+export const STORE_Z0 = LOT_D - STORE_START_D;
+/** The back-left cells kept for the home: x < HOME_W, z < STORE_Z0. */
+export const HOME_W = 6;
 export const DOOR_X = 3;
+/** Land price: base + step × plots bought so far. */
+export const LAND = { base: 700, step: 120 };
 
 /**
  * Wolly bears. The white one is the real, original Wolly: the most wanted and the most valuable.
  * cost = wholesale price, suggested = a fair shelf price, demand = share of customers who want it.
  */
 export const BEAR_COLORS = {
-  white: { hex: '#f6f3ec', cost: 14, suggested: 24, demand: 0.34, original: true },
-  pink: { hex: '#f2a6c2', cost: 9, suggested: 16, demand: 0.13 },
-  blue: { hex: '#8db7ea', cost: 9, suggested: 16, demand: 0.12 },
-  brown: { hex: '#99683f', cost: 8, suggested: 14, demand: 0.12 },
-  yellow: { hex: '#f2d266', cost: 9, suggested: 15, demand: 0.09 },
-  mint: { hex: '#9cdec1', cost: 9, suggested: 16, demand: 0.08 },
-  purple: { hex: '#b39ae5', cost: 10, suggested: 17, demand: 0.07 },
-  black: { hex: '#3b3b42', cost: 11, suggested: 18, demand: 0.05 },
+  white: { hex: '#f6f3ec', cost: 14, suggested: 24, demand: 0.28, original: true },
+  pink: { hex: '#f2a6c2', cost: 9, suggested: 16, demand: 0.10 },
+  blue: { hex: '#8db7ea', cost: 9, suggested: 16, demand: 0.09 },
+  brown: { hex: '#99683f', cost: 8, suggested: 14, demand: 0.09 },
+  yellow: { hex: '#f2d266', cost: 9, suggested: 15, demand: 0.07 },
+  mint: { hex: '#9cdec1', cost: 9, suggested: 16, demand: 0.06 },
+  purple: { hex: '#b39ae5', cost: 10, suggested: 17, demand: 0.06 },
+  black: { hex: '#3b3b42', cost: 11, suggested: 18, demand: 0.04 },
+  red: { hex: '#e05a5a', cost: 9, suggested: 16, demand: 0.06 },
+  orange: { hex: '#f29b4c', cost: 9, suggested: 15, demand: 0.05 },
+  green: { hex: '#6fbf73', cost: 9, suggested: 15, demand: 0.05 },
+  grey: { hex: '#a9a9b2', cost: 8, suggested: 14, demand: 0.05 },
 };
 export const BEAR_KEYS = Object.keys(BEAR_COLORS);
 
@@ -48,6 +66,8 @@ export const FURNITURE = {
   shelf_large: { price: 280, w: 2, d: 1, slots: 10, power: 7, appeal: 0 },
   table: { price: 220, w: 2, d: 2, slots: 6, power: 3, appeal: 0.05 },
   plant: { price: 35, w: 1, d: 1, slots: 0, power: 0, appeal: 0.03 },
+  // a security gate: a shoplifter who walks past it sets off the alarm
+  checkpoint: { price: 400, w: 1, d: 1, slots: 0, power: 6, appeal: 0 },
 };
 export const FURNITURE_KEYS = Object.keys(FURNITURE);
 export const MAX_APPEAL = 0.25;
@@ -60,15 +80,21 @@ export const EMPLOYEES = {
 };
 
 /**
- * Shoplifting. Each customer is a thief with chance base + perExpansion × expansions.
+ * Shoplifting. Each customer is a thief with chance base + perPlot × plots of land bought.
  * A thief grabs 1..maxBears bears from a shelf and heads for the door without paying.
- * A security guard catches them at the door with chance guardCatch; the bears go back to the stockroom.
+ * The security guard walks around the store and catches a thief they come within guardSight
+ * metres of, with chance guardCatch. A thief who walks within checkpointRange of a checkpoint
+ * sets off the alarm: with a guard on duty they are always caught; without one, they drop
+ * the bears with chance alarmDrop. Caught or dropped bears go back to the stockroom.
  */
 export const THEFT = {
   base: 0.05,
-  perExpansion: 0.015,
+  perPlot: 0.005,
   maxBears: 2,
-  guardCatch: 0.9,
+  guardSight: 2.5,
+  guardCatch: 0.75,
+  checkpointRange: 1.3,
+  alarmDrop: 0.4,
 };
 export const EMPLOYEE_NAMES = [
   'Sanne', 'Daan', 'Fleur', 'Jesse', 'Noor', 'Bram', 'Lotte', 'Thijs', 'Eva', 'Ruben', 'Iris', 'Milan', 'Femke', 'Lars',
@@ -119,22 +145,19 @@ export const GOALS = [
   { id: 'team3', kind: 'staff', target: 3, reward: 150 },
   { id: 'catch5', kind: 'caught', target: 5, reward: 150 },
   { id: 'sales250', kind: 'sales', target: 250, reward: 300 },
-  { id: 'expand1', kind: 'expansions', target: 1, reward: 300 },
+  { id: 'land1', kind: 'land', target: 1, reward: 300 },
   { id: 'orders5', kind: 'orders', target: 5, reward: 300 },
   { id: 'weekProfit1000', kind: 'weekProfit', target: 1000, reward: 400 },
   { id: 'rep90', kind: 'reputation', target: 90, reward: 400 },
   { id: 'sales1000', kind: 'sales', target: 1000, reward: 800 },
-  { id: 'expand4', kind: 'expansions', target: 4, reward: 1500 },
+  { id: 'land12', kind: 'land', target: 12, reward: 1500 },
 ];
 
-/** Each expansion adds two columns to the store. */
-export const EXPANSIONS = [2500, 4000, 6000, 8500];
-export const EXPANSION_WIDTH = 2;
 
 /** Weekly fixed costs. */
 export const COSTS = {
   rentBase: 450,
-  rentPerExpansion: 200,
+  rentPerPlot: 65, // per plot of land bought
   electricityBase: 40,
   electricityPerTile: 3,
   electricityPerEmployee: 10,

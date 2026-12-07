@@ -2,12 +2,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { DOOR_X, FURNITURE } from './catalog.js';
+import { DOOR_X, FURNITURE, PLOT, STORE_Z0 } from './catalog.js';
 import { footprint } from './engine.js';
 import { Bear } from './Bear.jsx';
 
-// World units are metres; one grid cell is 1 × 1. The shop floor spans x 0..width, z 0..depth.
-// The back wall is at z = 0 (home behind it), the front wall with the door at z = depth.
+// World units are metres; one grid cell is 1 × 1. The lot spans x 0..width, z 0..depth; the store
+// is the land you own on it. The front wall with the door is at z = depth (the street side); the
+// home is at the back left, behind z = STORE_Z0.
 
 const WALL_H = 0.7;
 const WALL_T = 0.1;
@@ -40,6 +41,9 @@ const M = {
   guardShirt: mat('#26324a'),
   cleanerShirt: mat('#3f9b7a'),
   paper: mat('#f4f1e8'),
+  gate: mat('#dfe5ea', { metalness: 0.3, roughness: 0.35 }),
+  alarmOff: mat('#7a8a96', { emissive: '#3a4650', emissiveIntensity: 0.4 }),
+  alarmOn: mat('#ff3b3b', { emissive: '#ff2020', emissiveIntensity: 2 }),
   wrapper: mat('#e9a23b'),
   pants: mat('#3b4252'),
   hair: mat('#4a3426'),
@@ -103,16 +107,32 @@ function Label({ text, position, height = 0.42, bg = 'rgba(255,250,244,0.94)', f
 
 // ---------- floor ----------
 
-/** The shop floor as one canvas texture: checker tiles, reserved cells in yellow, grid lines. */
-function useFloorTexture(game, width, depth) {
+/**
+ * The whole lot as one canvas texture: checker tiles on land you own (reserved cells in yellow),
+ * a dashed outline on plots for sale next to the store, and nothing (grass shows through) elsewhere.
+ */
+function useFloorTexture(game, width, depth, landKey) {
   return useMemo(() => {
     const px = 64;
     const canvas = document.createElement('canvas');
     canvas.width = width * px;
     canvas.height = depth * px;
     const g = canvas.getContext('2d');
+    for (const row of game.plotsGrid()) {
+      for (const p of row) {
+        if (p.status !== 'buyable') continue;
+        g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        g.fillRect(p.px * PLOT * px, p.pz * PLOT * px, PLOT * px, PLOT * px);
+        g.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        g.setLineDash([14, 10]);
+        g.lineWidth = 4;
+        g.strokeRect(p.px * PLOT * px + 4, p.pz * PLOT * px + 4, PLOT * px - 8, PLOT * px - 8);
+        g.setLineDash([]);
+      }
+    }
     for (let x = 0; x < width; x++) {
       for (let z = 0; z < depth; z++) {
+        if (!game.ownsCell(x, z)) continue;
         g.fillStyle = game.isReserved(x, z) ? '#f5d76e' : (x + z) % 2 ? '#efe3d3' : '#e6d6c3';
         g.fillRect(x * px, z * px, px, px);
         if (game.isReserved(x, z)) {
@@ -129,27 +149,22 @@ function useFloorTexture(game, width, depth) {
     }
     g.strokeStyle = 'rgba(120, 90, 60, 0.25)';
     g.lineWidth = 2;
-    for (let x = 0; x <= width; x++) {
-      g.beginPath();
-      g.moveTo(x * px, 0);
-      g.lineTo(x * px, depth * px);
-      g.stroke();
-    }
-    for (let z = 0; z <= depth; z++) {
-      g.beginPath();
-      g.moveTo(0, z * px);
-      g.lineTo(width * px, z * px);
-      g.stroke();
+    for (let x = 0; x < width; x++) {
+      for (let z = 0; z < depth; z++) {
+        if (game.ownsCell(x, z)) g.strokeRect(x * px, z * px, px, px);
+      }
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     return tex;
-  }, [game, width, depth]);
+    // landKey: redraw when land is bought
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, width, depth, landKey]);
 }
 
-function Floor({ game, width, depth, placing, onHover, onPlaceAt }) {
-  const tex = useFloorTexture(game, width, depth);
+function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt }) {
+  const tex = useFloorTexture(game, width, depth, landKey);
   useEffect(() => () => tex.dispose(), [tex]);
   const cellOf = (e) => ({ x: Math.floor(e.point.x), z: Math.floor(e.point.z) });
   return (
@@ -164,7 +179,7 @@ function Floor({ game, width, depth, placing, onHover, onPlaceAt }) {
       }}
     >
       <planeGeometry args={[width, depth]} />
-      <meshStandardMaterial map={tex} roughness={0.9} />
+      <meshStandardMaterial map={tex} roughness={0.9} transparent alphaTest={0.01} />
     </mesh>
   );
 }
@@ -213,14 +228,53 @@ function WallZ({ z0, z1, x }) {
   );
 }
 
-function Walls({ game, width, depth }) {
-  const sd = game.layout.staffDoor;
+/**
+ * Walls wherever land you own borders land you do not own, merged into straight runs.
+ * The front door and the staff door to the home are left open.
+ */
+function wallRuns(game, width, depth) {
+  const L = game.layout;
+  const own = (x, z) => game.ownsCell(x, z);
+  const isGap = (x, z, side) => (side === 'front' && x === L.door.x && z === L.door.z)
+    || (side === 'back' && x === L.staffDoor.x && z === L.staffDoor.z);
+  const xRuns = []; // [x0, x1, z]
+  for (let z = 0; z <= depth; z++) {
+    let start = null;
+    for (let x = 0; x <= width; x++) {
+      // a wall on the line z between cell (x, z - 1) and (x, z)
+      const above = own(x, z - 1);
+      const below = own(x, z);
+      const wall = x < width && above !== below
+        && !(above && isGap(x, z - 1, 'front')) && !(below && isGap(x, z, 'back'));
+      if (wall && start === null) start = x;
+      if (!wall && start !== null) {
+        xRuns.push([start, x, z]);
+        start = null;
+      }
+    }
+  }
+  const zRuns = []; // [z0, z1, x]
+  for (let x = 0; x <= width; x++) {
+    let start = null;
+    for (let z = 0; z <= depth; z++) {
+      const wall = z < depth && own(x - 1, z) !== own(x, z);
+      if (wall && start === null) start = z;
+      if (!wall && start !== null) {
+        zRuns.push([start, z, x]);
+        start = null;
+      }
+    }
+  }
+  return { xRuns, zRuns };
+}
+
+function Walls({ game, width, depth, landKey }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const { xRuns, zRuns } = useMemo(() => wallRuns(game, width, depth), [game, width, depth, landKey]);
   return (
     <group>
-      <WallX x0={0} x1={width} z={0} gaps={[[sd.x, sd.x + 1]]} />
-      <WallX x0={0} x1={width} z={depth} gaps={[[DOOR_X, DOOR_X + 1]]} />
-      <WallZ x={0} z0={0} z1={depth} />
-      <WallZ x={width} z0={0} z1={depth} />
+      {xRuns.map(([x0, x1, z]) => <WallX key={`x${x0}-${z}`} x0={x0} x1={x1} z={z} />)}
+      {zRuns.map(([z0, z1, x]) => <WallZ key={`z${z0}-${x}`} x={x} z0={z0} z1={z1} />)}
       {/* door frame */}
       <Box material={M.woodDark} position={[DOOR_X, 0.5, depth]} scale={[0.12, 1, 0.14]} />
       <Box material={M.woodDark} position={[DOOR_X + 1, 0.5, depth]} scale={[0.12, 1, 0.14]} />
@@ -228,7 +282,7 @@ function Walls({ game, width, depth }) {
   );
 }
 
-function StoreSign({ text, width, depth }) {
+function StoreSign({ text, game, depth, landKey }) {
   const tex = useMemo(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -254,7 +308,9 @@ function StoreSign({ text, width, depth }) {
   }, [text]);
   useEffect(() => () => tex.dispose(), [tex]);
   // on the outside of the front wall, right of the door, so it never hides the shop floor
-  const free = width - (DOOR_X + 1);
+  let free = 0;
+  while (game.ownsCell(DOOR_X + 1 + free, depth - 1)) free++;
+  void landKey;
   const w = Math.min(3.2, free - 0.3);
   return (
     <mesh position={[DOOR_X + 1 + free / 2, WALL_H / 2, depth + WALL_T / 2 + 0.01]}>
@@ -414,6 +470,33 @@ function TableFrame() {
   );
 }
 
+/** A security gate: two posts with sensors and a light on top that flashes red on an alarm. */
+function Checkpoint() {
+  return (
+    <group>
+      {[-0.34, 0.34].map((x) => (
+        <group key={x} position={[x, 0, 0]}>
+          <Box material={M.metal} position={[0, 0.03, 0]} scale={[0.22, 0.06, 0.5]} />
+          <Box material={M.gate} position={[0, 0.62, 0]} scale={[0.07, 1.2, 0.4]} />
+        </group>
+      ))}
+      <Box material={M.metal} position={[0, 1.24, 0]} scale={[0.75, 0.05, 0.08]} />
+    </group>
+  );
+}
+
+function Alarms({ game }) {
+  const minute = game.s.minute;
+  return game.s.furniture.filter((f) => f.type === 'checkpoint').map((f) => {
+    const on = (game.rt.alarms[f.id] ?? 0) > minute;
+    const blink = on && Math.floor(minute * 4) % 2 === 0;
+    return (
+      <mesh key={f.id} geometry={sphere} position={[f.x + 0.5, 1.33, f.z + 0.5]} scale={0.08}
+        material={blink ? M.alarmOn : M.alarmOff} />
+    );
+  });
+}
+
 function Plant() {
   return (
     <group>
@@ -450,6 +533,7 @@ const Furniture = memo(function Furniture({ f, onOpen, disabled }) {
       {f.type === 'shelf_large' && <ShelfFrame w={2} />}
       {f.type === 'table' && <TableFrame />}
       {f.type === 'plant' && <Plant />}
+      {f.type === 'checkpoint' && <Checkpoint />}
       {def.slots > 0 && f.slots.map((color, i) => color && (
         <Bear key={i} color={color} position={slots[i]} scale={scale} />
       ))}
@@ -573,6 +657,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
   const packages = game.arrivedPackages();
   const waiting = game.customerWaiting();
   const target = useMemo(() => [width / 2, 0, depth / 2 - 0.5], [width, depth]);
+  const landKey = game.s.land.length;
 
   return (
     <Canvas
@@ -607,10 +692,13 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       <Ticker game={game} />
 
       <Outside width={width} depth={depth} />
-      <Floor game={game} width={width} depth={depth} placing={!!placing} onHover={setHoverCell} onPlaceAt={onPlaceAt} />
-      <Walls game={game} width={width} depth={depth} />
-      <StoreSign text={t('scene.sign')} width={width} depth={depth} />
-      <Home onOpenComputer={onOpenComputer} label={t('scene.home')} computerLabel={t('scene.computer')} />
+      <Floor game={game} width={width} depth={depth} landKey={landKey} placing={!!placing} onHover={setHoverCell}
+        onPlaceAt={onPlaceAt} />
+      <Walls game={game} width={width} depth={depth} landKey={landKey} />
+      <StoreSign text={t('scene.sign')} game={game} depth={depth} landKey={landKey} />
+      <group position={[0, 0, STORE_Z0]}>
+        <Home onOpenComputer={onOpenComputer} label={t('scene.home')} computerLabel={t('scene.computer')} />
+      </group>
       <Register game={game} waiting={waiting} hasCashier={game.hasCashier()} label={t('scene.register')} serveLabel={t('scene.serve')} />
       <Packages game={game} packages={packages} label={t('scene.package')} />
 
@@ -619,6 +707,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
           onOpen={onOpenFurniture} disabled={!!placing} />
       ))}
       {placing && <Ghost game={game} placing={placing} cell={hoverCell} />}
+      <Alarms game={game} />
       <Litter game={game} items={game.s.litter} />
       <People game={game} />
     </Canvas>

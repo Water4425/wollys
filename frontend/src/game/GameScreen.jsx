@@ -111,13 +111,22 @@ function GameView({ game, user, onLogout, onNewGame }) {
   // ---------- cheat, help, keys ----------
 
   useEffect(() => {
-    window.addMoney = (n) => game.addMoney(n);
+    // the money cheat, for every player: addMoney(1000) in the browser console
+    window.addMoney = (n) => {
+      if (!game.addMoney(n)) {
+        console.warn('addMoney needs a number other than 0, for example addMoney(1000)');
+        return false;
+      }
+      save(); // keep it even if the page is closed right away
+      console.info(`Cash is now ${game.s.cash}`);
+      return game.s.cash;
+    };
     if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
     return () => {
       delete window.addMoney;
       delete window.wolly;
     };
-  }, [game]);
+  }, [game, save]);
 
   useEffect(() => {
     if (!localStorage.getItem(HELP_SEEN)) setPanel({ kind: 'help' });

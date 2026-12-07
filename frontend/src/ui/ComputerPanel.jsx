@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import {
-  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, EXPANSION_WIDTH, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING,
+  BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING, PLOT,
 } from '../game/catalog.js';
 import { weekday } from '../game/engine.js';
+import { PriceRow } from './ShelfPanel.jsx';
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 import { arrivalTime, clock } from './format.js';
@@ -37,6 +38,7 @@ function BearsTab({ game }) {
                   {' · '}{t('pc.inStock', { n: game.s.inventory.bears[k] })}
                 </div>
               </div>
+              <table className="table prices compact"><tbody><PriceRow game={game} color={k} label={false} /></tbody></table>
               <div className="shop-buy">
                 {BEAR_BOXES.map((b) => {
                   const price = game.bearBoxPrice(k, b.qty);
@@ -218,21 +220,31 @@ function GoalsTab({ game }) {
   );
 }
 
+const PLOT_ICON = { owned: '🏬', home: '🏠', buyable: '➕', far: '' };
+
+/** A map of the lot: click a plot next to the store to buy it. */
 function StoreTab({ game }) {
   const { t, money } = useI18n();
-  const cost = game.nextExpansionCost();
+  const price = game.landPrice();
+  const cells = game.s.land.length * PLOT * PLOT;
+  const rows = game.plotsGrid();
   return (
     <>
-      <p>{t('pc.size', { w: game.s.width, d: game.s.depth })}</p>
-      <h3>{t('pc.expand')}</h3>
-      {cost === null ? <p className="muted">{t('pc.expandMax')}</p> : (
-        <>
-          <p className="muted">{t('pc.expandDesc')} (+{EXPANSION_WIDTH} m)</p>
-          <button className="btn primary" disabled={cost > game.s.cash} onClick={() => game.expand()}>
-            🏗️ {t('pc.expandBtn', { cost: money(cost) })}
+      <p>{t('land.size', { cells, plots: game.s.land.length })}</p>
+      <p className="muted">{t('land.help', { size: `${PLOT} × ${PLOT}` })}</p>
+      <div className="land-map" style={{ gridTemplateColumns: `repeat(${rows[0].length}, 1fr)` }}>
+        {rows.flat().map((p) => (
+          <button key={`${p.px}-${p.pz}`} className={`plot ${p.status}`}
+            disabled={p.status !== 'buyable' || price > game.s.cash}
+            title={p.status === 'buyable' ? t('land.buy', { price: money(price) }) : t(`land.${p.status}`)}
+            onClick={() => game.buyLand(p.px, p.pz)}>
+            {PLOT_ICON[p.status]}
           </button>
-        </>
-      )}
+        ))}
+        <div className="street" style={{ gridColumn: `1 / span ${rows[0].length}` }}>🚗 {t('land.street')}</div>
+      </div>
+      <p>{t('land.price', { price: money(price) })}</p>
+      <p className="muted small-text">{t('land.costs')}</p>
     </>
   );
 }
