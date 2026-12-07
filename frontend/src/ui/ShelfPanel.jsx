@@ -1,8 +1,31 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n.jsx';
-import { BEAR_COLORS, BEAR_KEYS, FURNITURE } from '../game/catalog.js';
+import { BEAR_COLORS, BEAR_KEYS, FURNITURE, SELL_BACK } from '../game/catalog.js';
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
+
+/** Which cashier works at this register. */
+function RegisterStaff({ game, f }) {
+  const { t } = useI18n();
+  const cashiers = game.s.employees.filter((e) => e.role === 'cashier');
+  const here = game.cashierAt(f.id);
+  return (
+    <section>
+      <h3>💁 {t('register.cashier')}</h3>
+      <p>{here ? t('register.staffed', { name: here.name }) : t('register.none')}</p>
+      {cashiers.length === 0 ? <p className="muted">{t('register.hireFirst')}</p> : (
+        <div className="row wrap">
+          {cashiers.map((e) => (
+            <button key={e.id} className={`btn small ${(e.register ?? 'main') === f.id ? 'primary' : ''}`}
+              onClick={() => game.assignCashier(e.id, f.id)}>
+              {e.name} {'★'.repeat(game.level(e))}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** The shelf price of a colour. It applies to every shelf (also used in the computer). */
 export function PriceRow({ game, color, label = true }) {
@@ -39,7 +62,7 @@ export function PriceRow({ game, color, label = true }) {
 }
 
 export default function ShelfPanel({ game, id, onClose, onMove }) {
-  const { t } = useI18n();
+  const { t, money } = useI18n();
   const f = game.findFurniture(id);
   const inv = game.s.inventory.bears;
   const inStock = BEAR_KEYS.filter((k) => inv[k] > 0);
@@ -61,12 +84,16 @@ export default function ShelfPanel({ game, id, onClose, onMove }) {
     <div className="row">
       <button className="btn" onClick={() => onMove(f)}>✋ {t('shelf.move')}</button>
       <button className="btn" onClick={() => { game.pickUp(f.id); onClose(); }}>📦 {t('shelf.storeAway')}</button>
+      <button className="btn" onClick={() => { game.sellPlaced(f.id); onClose(); }}>
+        🏷️ {t('shelf.sell', { price: money(FURNITURE[f.type].price * SELL_BACK) })}
+      </button>
     </div>
   );
 
   return (
     <Modal title={`${FURNITURE_ICON[f.type]} ${t(`furniture.${f.type}`)}`} onClose={onClose} className="shelf" footer={footer}>
-      {def.slots === 0 ? <p>🪴 {t('shelf.plant')}</p> : (
+      {def.register && <RegisterStaff game={game} f={f} />}
+      {def.slots === 0 ? (!def.register && <p>🪴 {t('shelf.plant')}</p>) : (
         <>
           <section>
             <h3>{t('shelf.addColor')}</h3>

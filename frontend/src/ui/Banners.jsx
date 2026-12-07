@@ -21,7 +21,7 @@ export default function Banners({ game, placing, onCancelPlacing }) {
           <button className="btn small" onClick={onCancelPlacing}>{t('banner.cancel')}</button>
         </div>
       )}
-      {game.customerWaiting() && !game.hasCashier() && (
+      {game.customerWaiting() && (
         <div className="banner alert">❗ {t('banner.waiting')}</div>
       )}
       {litter >= 4 && !game.s.employees.some((e) => e.role === 'cleaner') && (

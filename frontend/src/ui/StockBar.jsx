@@ -1,10 +1,11 @@
 import { useI18n } from '../i18n.jsx';
 import { BEAR_COLORS, BEAR_KEYS, FURNITURE_KEYS } from '../game/catalog.js';
 
-export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴', checkpoint: '🚨', baskets: '🧺' };
+export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴', checkpoint: '🚨', baskets: '🧺', register: '🧾' };
 
 export function Swatch({ color }) {
-  return <span className="swatch" style={{ background: BEAR_COLORS[color].hex }} />;
+  // rabbits get long ears on their swatch
+  return <span className={`swatch ${BEAR_COLORS[color].kind === 'rabbit' ? 'rabbit' : ''}`} style={{ background: BEAR_COLORS[color].hex }} />;
 }
 
 export default function StockBar({ game, placing, onPlace }) {

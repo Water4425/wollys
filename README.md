@@ -16,18 +16,31 @@ Beyond buying and selling there is more to manage:
   up to five bears instead of one.
 - **Rival stores**: from day 5 computer players may build their own bear store on land you do not
   own (their owner walks in and builds it), take some of your customers and buy more land. A
-  missile launcher (€25,000, €10,000 per launch) wipes a rival store off the lot, at a cost in
-  reputation.
+  HIMARS rocket launcher (€25,000, €10,000 per salvo of three rockets) wipes a rival store off the
+  lot, at a cost in reputation.
 - **Weather**: on rainy days it really rains.
 - **Cars and parking**: traffic drives along the street. Build parking spaces along the curb (in the
   computer's Store tab); some customers then come by car, park, shop and drive off, and every
   space brings a few more customers.
 - **Display tables** are only for show: customers (and shoplifters) never take bears from them,
   but the bears on them draw people in.
-- **Twelve Wolly colours**, each with one shelf price you choose (in the computer or on a shelf).
+- **Twelve Wolly colours and five rabbits**, each with one shelf price you choose (in the computer
+  or on a shelf).
+- **Extra cash registers** to place in the store, each with room for its own queue. Assign a cashier
+  to each (in the Staff tab or by clicking the register); you serve any register without one.
+- **Staff**: up to 100 per role. Employees get better with time on the job (five levels): they
+  walk, work and serve faster, and guards see and catch more.
+- **Selling stock**: the computer's Sell tab (and Sell on any placed furniture) pays back half of
+  what it cost.
 - **Shoplifting and litter**: a security guard walks around the store and catches the thieves they
   spot; a security checkpoint (it can stand right in the doorway) sets off an alarm, and the guard
-  catches everyone who sets it off. A cleaner picks up litter.
+  catches everyone who sets it off. Customers stop in the gate for a moment to be scanned. A
+  cleaner picks up litter.
+- **Prison**: build one next to the store (up to 20 cells) and guards walk caught shoplifters
+  there; they stay until you release them. Cheap cells are easy to break out of (through the door
+  or the window, which then needs repairing); upgrades bring better beds and security. A guard may
+  catch an escapee and put them back in a whole cell. With a launch pad, a prisoner can be sent to
+  space for €20,000, never to be seen again, which makes other shoplifters think twice.
 - **Bank loans** with weekly interest, and **goals** that pay cash rewards.
 
 The game is in English, Dutch and Russian (picker in the top bar).
@@ -91,7 +104,9 @@ cd backend && mvn test      # accounts, invites, passwords
 In development builds the game is available in the browser console as `window.wolly`.
 Both development and production builds have a money cheat for every player, administrator or
 not: `addMoney(1000)` in the browser console (a negative number takes money away). It saves the
-game right away, prints the new cash and shows up in the ledger as “Cheat”. After updating, restart
+game right away, prints the new cash and shows up in the ledger as “Cheat”.
+`viewNextRivalStoreCreationTime()` tells the day and hour the next rival store will be founded.
+After updating, restart
 the server (Ctrl+C, then `./run.sh`) and reload the page, or the browser keeps running the old game.
 
 ## Building one jar

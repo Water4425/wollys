@@ -4,7 +4,7 @@
 // customers walking around; those are not saved (closing time clears them anyway).
 
 import {
-  BANKRUPT_LIMIT, BASKETS, PARKING, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  BANKRUPT_LIMIT, BASKETS, PARKING, SCAN_MINUTES, SELL_BACK, SKILL, SPACE, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
   DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_D, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
   QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
@@ -12,11 +12,14 @@ import {
 } from './catalog.js';
 import { rivalMethods } from './rivals.js';
 import { BAY_Z, trafficMethods } from './traffic.js';
+import { prisonMethods } from './prison.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const PLOTS_W = LOT_W / PLOT;
 const PLOTS_D = LOT_D / PLOT;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** The way a piece of furniture faces (its local +z) for rot 0..3. */
+export const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
 
 /** Index i with probability weights[i] (weights add up to 1), for a random number r in [0, 1). */
 function pickIndex(weights, r) {
@@ -98,6 +101,9 @@ export function newState() {
     nextRivalId: 1,
     launcher: false,
     parking: 0, // parking spaces built along the curb
+    lot: { w: LOT_W, d: LOT_D }, // the lot size this save was made for
+    prison: null, // {cells: [{level, door, window, prisoner}]} once built
+    spacePad: false,
   };
 }
 
@@ -111,7 +117,22 @@ function migrate(saved) {
     saved.land = saved.land.map((id) => plotId(id % 8, Math.floor(id / 8) + dz / PLOT));
     saved.furniture = (saved.furniture ?? []).map((f) => ({ ...f, z: f.z + dz }));
     saved.litter = (saved.litter ?? []).map((l) => ({ ...l, z: l.z + dz }));
-  } else if (!saved.land) {
+  } else if (saved.land) {
+    // version 3 and later: the lot may have grown since (it grows backwards and to the right, the
+    // street stays in front). Move everything back by the extra depth and renumber the plots.
+    const old = saved.lot ?? { w: 24, d: 16 };
+    if (old.w !== LOT_W || old.d !== LOT_D) {
+      const oldPW = old.w / PLOT;
+      const dz = LOT_D - old.d;
+      const plot = (id) => plotId(id % oldPW, Math.floor(id / oldPW) + dz / PLOT);
+      saved.land = saved.land.map(plot);
+      saved.furniture = (saved.furniture ?? []).map((f) => ({ ...f, z: f.z + dz }));
+      saved.litter = (saved.litter ?? []).map((l) => ({ ...l, z: l.z + dz }));
+      saved.rivals = (saved.rivals ?? []).map((r) => ({
+        ...r, plots: r.plots.map(plot), door: r.door && { ...r.door, z: r.door.z + dz },
+      }));
+    }
+  } else {
     // version 1: a rectangle of `width` × 6 from z = 0, grown by `expansions` of two columns.
     // It becomes the front of the new lot; everything inside moves back by STORE_Z0.
     const oldWidth = saved.width ?? STORE_START_W;
@@ -131,6 +152,7 @@ function migrate(saved) {
   }
   saved.width = LOT_W;
   saved.depth = LOT_D;
+  saved.lot = { w: LOT_W, d: LOT_D };
   saved.version = SAVE_VERSION;
   const s = { ...newState(), ...saved };
   s.inventory = {
@@ -163,7 +185,8 @@ export class Game {
     this.random = random;
     this.rt = {
       customers: [], queue: [], staff: [], nextCid: 1, alarms: {},
-      rivalPeople: [], missiles: [], explosions: [], craters: [], cars: [],
+      rivalPeople: [], missiles: [], explosions: [], craters: [], cars: [], scans: {},
+      prisonPeople: [], rockets: [],
     };
     this.listeners = new Set();
     this.events = [];
@@ -350,7 +373,14 @@ export class Game {
   isReserved(x, z) {
     const L = this.layout;
     const same = (c) => c.x === x && c.z === z;
-    return same(L.door) || same(L.register) || same(L.staffDoor) || L.queueLane.some(same);
+    if (same(L.door) || same(L.register) || same(L.staffDoor) || L.queueLane.some(same)) return true;
+    // the queue in front of a placed register stays free
+    for (const f of this.s.furniture) {
+      if (!FURNITURE[f.type].register) continue;
+      const d = FRONT[f.rot % 4];
+      if ((x === f.x + d.x && z === f.z + d.z) || (x === f.x + 2 * d.x && z === f.z + 2 * d.z)) return true;
+    }
+    return false;
   }
 
   /** Is cell (x, z) close enough to the door for the basket stand? */
@@ -425,6 +455,14 @@ export class Game {
   canPlace(type, x, z, rot, ignoreId = null) {
     const cells = this.cellsOf(type, x, z, rot);
     if (type === 'baskets' && !this.nearDoor(x, z)) return false; // baskets go at the entrance
+    if (FURNITURE[type].register) {
+      // a register needs a free cell in front of it for the queue
+      const d = FRONT[rot % 4];
+      const fx = x + d.x;
+      const fz = z + d.z;
+      if (!this.inBounds(fx, fz) || this.isReserved(fx, fz)
+        || this.s.furniture.some((f) => f.id !== ignoreId && this.cellsOf(f.type, f.x, f.z, f.rot).some((c) => c.x === fx && c.z === fz))) return false;
+    }
     const grid = this.blockedGrid(null, ignoreId);
     const { width } = this.s;
     const L0 = this.layout;
@@ -461,6 +499,12 @@ export class Game {
     }
     const reachable = (c) => reach[c.z * width + c.x] === 1;
     if (!reachable(L.checkout) || !reachable(L.staffDoor)) return false;
+    // every register's queue must stay reachable too
+    for (const f of [...this.s.furniture.filter((p) => p.id !== ignoreId), candidate]) {
+      if (!FURNITURE[f.type].register) continue;
+      const d = FRONT[f.rot % 4];
+      if (!reachable({ x: f.x + d.x, z: f.z + d.z })) return false;
+    }
     const pieces = [...this.s.furniture.filter((f) => f.id !== ignoreId), candidate];
     return pieces.every((f) => {
       if (FURNITURE[f.type].slots === 0) return true; // plants need no access
@@ -597,6 +641,8 @@ export class Game {
     for (const c of f.slots) if (c) this.s.inventory.bears[c]++;
     this.s.furniture = this.s.furniture.filter((x) => x !== f);
     this.s.inventory.furniture[f.type]++;
+    for (const e of this.s.employees) if (e.register === id) e.register = 'main';
+    for (const c of this.rt.queue) if (c.reg === id) c.reg = 'main';
     for (const c of this.rt.customers) if (c.target === id && c.state !== 'queue' && c.state !== 'steal') this.leave(c);
     this.rerouteAll();
     this.changed();
@@ -680,10 +726,18 @@ export class Game {
       return false;
     }
     const used = new Set(this.s.employees.map((e) => e.name));
-    const free = EMPLOYEE_NAMES.filter((n) => !used.has(n));
-    const name = free[Math.floor(this.random() * free.length)] ?? 'Sam';
+    let free = EMPLOYEE_NAMES.filter((n) => !used.has(n));
+    // with many staff the names get a number: Sanne 2, Daan 2, ...
+    for (let k = 2; !free.length; k++) free = EMPLOYEE_NAMES.map((n) => `${n} ${k}`).filter((n) => !used.has(n));
+    const name = free[Math.floor(this.random() * free.length)];
     this.s.cash = round2(this.s.cash - def.hireFee);
-    this.s.employees.push({ id: this.s.nextId++, role, name, hiredDay: this.s.day });
+    const e = { id: this.s.nextId++, role, name, hiredDay: this.s.day, xp: 0 };
+    if (role === 'cashier') {
+      // the first register without a cashier
+      const taken = new Set(this.s.employees.filter((x) => x.role === 'cashier').map((x) => x.register ?? 'main'));
+      e.register = this.registers().find((r) => !taken.has(r.id))?.id ?? 'main';
+    }
+    this.s.employees.push(e);
     this.log('ledger.hireFee', -def.hireFee, { name });
     this.notify('toast.hired', { name });
     this.syncStaff();
@@ -698,6 +752,127 @@ export class Game {
     this.syncStaff();
     this.changed();
     return true;
+  }
+
+  // ---------- skill ----------
+
+  /** 1..5: employees get better the longer they work here. */
+  level(e) {
+    return 1 + SKILL.levels.filter((t) => (e?.xp ?? 0) >= t).length;
+  }
+
+  /** Progress to the next level, 0..1 (1 at the top level). */
+  levelProgress(e) {
+    const lv = this.level(e);
+    if (lv > SKILL.levels.length) return 1;
+    const from = SKILL.levels[lv - 2] ?? 0;
+    return ((e.xp ?? 0) - from) / (SKILL.levels[lv - 1] - from);
+  }
+
+  employee(id) {
+    return this.s.employees.find((e) => e.id === id);
+  }
+
+  /** How much faster than a beginner this employee (or staff member on the floor) works. */
+  speedOf(st) {
+    return 1 + SKILL.speed * (this.level(this.employee(st.id)) - 1);
+  }
+
+  // ---------- cash registers ----------
+
+  /**
+   * Every register: the main one by the door and any you placed. `front` is where the first
+   * customer stands, `dir` the way the queue grows, `lane` the cells kept free for it.
+   */
+  registers() {
+    const L = this.layout;
+    const out = [{
+      id: 'main', x: L.register.x, z: L.register.z, front: L.checkout, dir: { x: 0, z: -1 }, lane: L.queueLane,
+      face: -Math.PI / 2, staffAt: { x: L.register.x + 0.3, z: L.register.z + 0.5, heading: Math.PI / 2 },
+    }];
+    for (const f of this.s.furniture) {
+      if (!FURNITURE[f.type].register) continue;
+      const d = FRONT[f.rot % 4];
+      const front = { x: f.x + d.x, z: f.z + d.z };
+      out.push({
+        id: f.id, x: f.x, z: f.z, front, dir: d, lane: [front, { x: front.x + d.x, z: front.z + d.z }],
+        face: Math.atan2(-d.x, -d.z),
+        staffAt: { x: f.x + 0.5 - d.x * 0.55, z: f.z + 0.5 - d.z * 0.55, heading: Math.atan2(d.x, d.z) },
+      });
+    }
+    return out;
+  }
+
+  register(id) {
+    return this.registers().find((r) => r.id === (id ?? 'main')) ?? null;
+  }
+
+  /** The cashier working at a register (the first one assigned), or null. */
+  cashierAt(regId) {
+    const id = regId ?? 'main';
+    const e = this.s.employees.find((x) => x.role === 'cashier' && (x.register ?? 'main') === id);
+    return e ? this.rt.staff.find((st) => st.id === e.id) ?? null : null;
+  }
+
+  /** Send a cashier to another register. */
+  assignCashier(empId, regId) {
+    const e = this.employee(empId);
+    if (!e || e.role !== 'cashier' || !this.register(regId)) return false;
+    e.register = regId;
+    this.changed();
+    return true;
+  }
+
+  /** Where a customer of register `reg` stands when `i` people are in front of them. */
+  queueSpot(i, reg = this.register('main')) {
+    if (reg.id === 'main') {
+      const L = this.layout;
+      return { x: L.checkout.x + 0.5, z: L.checkout.z + 0.5 - Math.min(i, 4) * 0.8 };
+    }
+    const k = Math.min(i, 4) * 0.8;
+    return { x: reg.front.x + 0.5 + reg.dir.x * k, z: reg.front.z + 0.5 + reg.dir.z * k };
+  }
+
+  queueIndex(c) {
+    const reg = c.reg ?? 'main';
+    return this.rt.queue.filter((q) => (q.reg ?? 'main') === reg).indexOf(c);
+  }
+
+  // ---------- selling stock ----------
+
+  /** Sell bears (or rabbits) from the stockroom for SELL_BACK of the wholesale price. */
+  sellBears(color, n = 1) {
+    const inv = this.s.inventory.bears;
+    const k = Math.min(Math.floor(n), inv[color] ?? 0);
+    if (!this.isOpen || !BEAR_COLORS[color] || k < 1) return false;
+    const pay = round2(k * BEAR_COLORS[color].cost * SELL_BACK);
+    inv[color] -= k;
+    this.s.cash = round2(this.s.cash + pay);
+    this.log('ledger.sold', pay);
+    this.notify('toast.sold', { money: pay });
+    this.changed();
+    return true;
+  }
+
+  /** Sell a piece of furniture from the stockroom. */
+  sellFurniture(type) {
+    const inv = this.s.inventory.furniture;
+    if (!this.isOpen || !FURNITURE[type] || !(inv[type] > 0)) return false;
+    const pay = round2(FURNITURE[type].price * SELL_BACK);
+    inv[type]--;
+    this.s.cash = round2(this.s.cash + pay);
+    this.log('ledger.sold', pay);
+    this.notify('toast.sold', { money: pay });
+    this.changed();
+    return true;
+  }
+
+  /** Sell a placed piece: its bears go back to the stockroom first. */
+  sellPlaced(id) {
+    const f = this.findFurniture(id);
+    if (!f || !this.isOpen) return false;
+    this.pickUp(id);
+    return this.sellFurniture(f.type);
   }
 
   /** Cheat: add (or with a negative amount, remove) cash. Available as addMoney(n) in the browser console. */
@@ -897,23 +1072,36 @@ export class Game {
 
   /** Chance that a new customer is a shoplifter. */
   theftChance() {
-    return THEFT.base + THEFT.perPlot * this.plotsBought();
+    const fear = Math.max(SPACE.minTheft, 1 - SPACE.deterrent * (this.s.totals.toSpace ?? 0));
+    return (THEFT.base + THEFT.perPlot * this.plotsBought()) * fear;
   }
 
+  /** Is there a cashier at the main register? */
   hasCashier() {
-    return this.s.employees.some((e) => e.role === 'cashier');
+    return !!this.cashierAt('main');
   }
 
   /** Is someone waiting at the front of the queue to be helped? */
+  /** The first customer waiting at a register without a cashier (the player serves them). */
+  waitingCustomer() {
+    return this.rt.queue.find((c) => c.state === 'queue' && c.arrived && this.queueIndex(c) === 0 && !this.cashierAt(c.reg))
+      ?? null;
+  }
+
   customerWaiting() {
-    const c = this.rt.queue[0];
-    return !!c && c.state === 'queue' && c.arrived;
+    return !!this.waitingCustomer();
+  }
+
+  /** Is a customer waiting at register `regId` with nobody to serve them? */
+  waitingAt(regId) {
+    const c = this.waitingCustomer();
+    return !!c && (c.reg ?? 'main') === (regId ?? 'main');
   }
 
   /** The player serves the customer at the register. */
   serveCustomer() {
-    const c = this.rt.queue[0];
-    if (!c || c.state !== 'queue' || !c.arrived) return false;
+    const c = this.waitingCustomer();
+    if (!c) return false;
     c.state = 'pay';
     c.timer = 0.5;
     return true;
@@ -933,6 +1121,7 @@ export class Game {
     this.updateStaff(dt);
     this.updateRivals(dt);
     this.updateTraffic(dt);
+    this.updatePrison(dt);
 
     if (this.arrivedPackages().length > before) this.notify('toast.delivered');
     if (this.s.minute >= DAY_END) this.endDay();
@@ -1053,11 +1242,6 @@ export class Game {
     return this.findPath(from, (x, z) => Math.abs(x - tx) + Math.abs(z - tz) <= 1) ?? [from];
   }
 
-  queueSpot(i) {
-    const L = this.layout;
-    return { x: L.checkout.x + 0.5, z: L.checkout.z + 0.5 - Math.min(i, 4) * 0.8 };
-  }
-
   move(c, dt) {
     let step = WALK_SPEED * dt;
     while (step > 0 && c.path.length) {
@@ -1086,7 +1270,28 @@ export class Game {
     c.heading = Math.atan2(f.x + w / 2 - c.x, f.z + d / 2 - c.z);
   }
 
+  /**
+   * On the way out everybody stops in a security gate for a moment to be scanned (the gate lights
+   * up). Returns true while standing in it.
+   */
+  scanning(c, dt) {
+    if (c.scanT > 0) {
+      c.scanT -= dt;
+      return true;
+    }
+    for (const f of this.s.furniture) {
+      if (f.type !== 'checkpoint' || (c.scanned ?? []).includes(f.id)) continue;
+      if (Math.hypot(f.x + 0.5 - c.x, f.z + 0.5 - c.z) > 0.3) continue;
+      c.scanned = [...(c.scanned ?? []), f.id];
+      c.scanT = SCAN_MINUTES;
+      if (!c.stolen?.length) this.rt.scans[f.id] = this.s.minute + SCAN_MINUTES; // green: all fine
+      return true;
+    }
+    return false;
+  }
+
   updateCustomer(c, dt) {
+    if ((c.state === 'leave' || c.state === 'steal') && this.scanning(c, dt)) return;
     switch (c.state) {
       case 'enter':
         if (this.move(c, dt)) {
@@ -1105,13 +1310,15 @@ export class Game {
         if (c.timer <= 0) this.decide(c);
         break;
       case 'queue': {
-        const idx = this.rt.queue.indexOf(c);
+        const reg = this.register(c.reg) ?? this.register('main');
+        c.reg = reg.id;
+        const idx = this.queueIndex(c);
         if (!c.path.length) {
-          const spot = this.queueSpot(idx);
+          const spot = this.queueSpot(idx, reg);
           if (Math.hypot(spot.x - c.x, spot.z - c.z) > 0.05) c.path = [spot];
         }
         c.arrived = this.move(c, dt) && idx === 0;
-        if (c.arrived) c.heading = -Math.PI / 2; // face the register
+        if (c.arrived) c.heading = reg.face; // face the register
         c.patience -= dt;
         if (c.patience <= 0) {
           for (const it of c.items) this.s.inventory.bears[it.color]++;
@@ -1120,9 +1327,9 @@ export class Game {
           this.s.reputation = clamp(this.s.reputation - 1, 0, 100);
           this.notify('toast.walkedOut', {}, 'bad');
           this.lose(c, 'walkedOut');
-        } else if (c.arrived && this.hasCashier()) {
+        } else if (c.arrived && this.cashierAt(reg.id)) {
           c.state = 'pay';
-          c.timer = 1.5;
+          c.timer = 1.5 / this.speedOf(this.cashierAt(reg.id)); // experienced cashiers are quicker
         }
         break;
       }
@@ -1140,6 +1347,10 @@ export class Game {
       case 'rival':
       case 'rivalLeave':
         this.updateRivalShopper(c, dt);
+        break;
+      case 'arrested':
+      case 'escorted':
+        this.updateArrested(c, dt);
         break;
       default:
         break;
@@ -1210,6 +1421,10 @@ export class Game {
   toQueue(c) {
     c.state = 'queue';
     c.patience = QUEUE_PATIENCE;
+    // the shortest queue at an open register (the main one is always open: you can serve there)
+    const open = this.registers().filter((r) => r.id === 'main' || this.cashierAt(r.id));
+    const len = (r) => this.rt.queue.filter((q) => (q.reg ?? 'main') === r.id).length + (this.cashierAt(r.id) ? 0 : 0.5);
+    c.reg = open.sort((a, b) => len(a) - len(b))[0].id;
     this.rt.queue.push(c);
     this.routeToQueue(c);
   }
@@ -1244,14 +1459,20 @@ export class Game {
    */
   watchThief(c) {
     const s = this.s;
-    const guard = this.rt.staff.find((st) => st.role === 'guard');
+    // the nearest guard on the floor (not one taking somebody to the prison)
+    let guard = null;
+    for (const st of this.rt.staff) {
+      if (st.role !== 'guard' || st.escort) continue;
+      if (!guard || Math.hypot(st.x - c.x, st.z - c.z) < Math.hypot(guard.x - c.x, guard.z - c.z)) guard = st;
+    }
+    const lv = guard ? this.level(this.employee(guard.id)) - 1 : 0;
     if (!c.alarmed) {
       const gate = s.furniture.find((f) => f.type === 'checkpoint'
         && Math.hypot(f.x + 0.5 - c.x, f.z + 0.5 - c.z) <= THEFT.checkpointRange);
       if (gate) {
         c.alarmed = true;
         this.rt.alarms[gate.id] = s.minute + 6;
-        if (guard) return this.catchThief(c, guard.name);
+        if (guard) return this.catchThief(c, guard);
         if (this.random() < THEFT.alarmDrop) {
           for (const color of c.stolen) s.inventory.bears[color]++;
           this.notify('toast.alarmDrop', { n: c.stolen.length });
@@ -1262,22 +1483,23 @@ export class Game {
         }
       }
     }
-    if (guard && !c.spotted && Math.hypot(guard.x - c.x, guard.z - c.z) <= THEFT.guardSight) {
+    if (guard && !c.spotted && Math.hypot(guard.x - c.x, guard.z - c.z) <= THEFT.guardSight + SKILL.sight * lv) {
       c.spotted = true; // one chance per thief
-      if (this.random() < THEFT.guardCatch) return this.catchThief(c, guard.name);
+      if (this.random() < THEFT.guardCatch + SKILL.catch * lv) return this.catchThief(c, guard);
     }
     return false;
   }
 
-  catchThief(c, name) {
+  catchThief(c, guard) {
     const s = this.s;
     for (const color of c.stolen) s.inventory.bears[color]++;
     for (const st of [s.dayStats, s.weekStats]) st.caught++;
     s.totals.caught++;
-    this.notify('toast.caught', { name, n: c.stolen.length });
+    this.notify('toast.caught', { name: guard.name, n: c.stolen.length });
     c.stolen = [];
     c.carrying = null;
-    this.leave(c);
+    // with a free prison cell the guard takes them there; otherwise they are sent away
+    if (!this.arrest(c, guard)) this.leave(c);
     this.dirty = true;
     return true;
   }
@@ -1299,9 +1521,11 @@ export class Game {
 
   /** Walk over the grid to the queue lane, then to this customer's place in the queue. */
   routeToQueue(c) {
-    const idx = this.rt.queue.indexOf(c);
-    const spot = this.queueSpot(idx);
-    const lane = this.layout.queueLane;
+    const reg = this.register(c.reg) ?? this.register('main');
+    c.reg = reg.id;
+    const idx = this.queueIndex(c);
+    const spot = this.queueSpot(idx, reg);
+    const lane = reg.lane;
     const laneCell = lane[Math.min(idx, lane.length - 1)];
     const path = this.findPath({ x: c.x, z: c.z }, (x, z) => x === laneCell.x && z === laneCell.z) ?? [];
     c.path = [...path.map(center), spot];
@@ -1392,7 +1616,8 @@ export class Game {
     this.rt.staff = this.s.employees.map((e) => {
       if (old.has(e.id)) return old.get(e.id);
       if (e.role === 'cashier') {
-        return { id: e.id, role: e.role, name: e.name, x: L.register.x + 0.3, z: L.register.z + 0.5, heading: Math.PI / 2, path: [] };
+        const at = (this.register(e.register) ?? this.register('main')).staffAt;
+        return { id: e.id, role: e.role, name: e.name, ...at, path: [] };
       }
       if (e.role === 'guard') {
         return { id: e.id, role: e.role, name: e.name, x: L.door.x + 0.5, z: L.door.z - 0.5, heading: Math.PI, path: [], timer: 0 };
@@ -1404,23 +1629,26 @@ export class Game {
   updateStaff(dt) {
     const L = this.layout;
     for (const st of this.rt.staff) {
+      const e = this.employee(st.id);
+      if (e) e.xp = (e.xp ?? 0) + dt; // experience: game minutes on the job
+      const sdt = dt * this.speedOf(st); // experienced staff walk and work faster
       if (st.role === 'cashier') {
-        st.x = L.register.x + 0.3;
-        st.z = L.register.z + 0.5;
-        st.heading = Math.PI / 2;
+        const reg = this.register(e?.register) ?? this.register('main');
+        Object.assign(st, reg.staffAt);
         continue;
       }
       if (st.role === 'guard') {
-        this.patrol(st, dt);
+        if (st.escort) this.updateEscort(st, sdt);
+        else this.patrol(st, sdt);
         continue;
       }
       if (st.task?.phase === 'work') {
-        st.timer -= dt;
+        st.timer -= sdt;
         if (st.timer <= 0) this.finishStaffTask(st);
         continue;
       }
       if (st.path.length) {
-        if (this.move(st, dt) && st.task) {
+        if (this.move(st, sdt) && st.task) {
           st.task.phase = 'work';
           st.timer = { unpack: 3, clean: 1.5 }[st.task.kind] ?? 2;
         }
@@ -1543,6 +1771,8 @@ export class Game {
     const s = this.s;
     s.minute = DAY_END;
     // shops close: whoever is still inside puts their bear back and goes home
+    this.finishArrests();
+    this.prisonNight();
     for (const c of this.rt.customers) {
       if (c.state === 'steal') for (const color of c.stolen) s.inventory.bears[color]++;
       else for (const it of c.items ?? []) s.inventory.bears[it.color]++;
@@ -1622,4 +1852,4 @@ function center(c) {
   return { x: c.x + 0.5, z: c.z + 0.5 };
 }
 
-Object.assign(Game.prototype, rivalMethods, trafficMethods);
+Object.assign(Game.prototype, rivalMethods, trafficMethods, prisonMethods);

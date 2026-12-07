@@ -5,12 +5,15 @@
 // opens it. Open rivals take a share of your customers (you see them walk over) and now and then buy
 // another plot next to their store. Land a rival owns cannot be bought.
 //
-// With a launcher (bought in the computer) a missile can be fired at a rival store: it flies over,
-// the store is gone and its land is free again. It costs money and some reputation.
+// The next rival is scheduled ahead of time (s.nextRival: day and minute), so the
+// viewNextRivalStoreCreationTime() cheat can tell exactly when it comes.
+//
+// With a HIMARS (bought in the computer) a salvo of rockets can be fired at a rival store: the store
+// is gone and its land is free again. It costs money and some reputation.
 //
 // These methods are mixed into Game (see the end of engine.js); `this` is the Game.
 
-import { HOME_D, HOME_W, ICBM, LOT_D, LOT_W, PLOT, RIVALS, STORE_Z0 } from './catalog.js';
+import { DAY_START, HOME_D, HOME_W, HIMARS, LAST_ENTRY, LOT_D, LOT_W, PLOT, RIVALS, STORE_Z0 } from './catalog.js';
 
 const PLOTS_W = LOT_W / PLOT;
 const PLOTS_D = LOT_D / PLOT;
@@ -158,7 +161,34 @@ export const rivalMethods = {
       r.door = this.rivalDoor(r);
       this.notify('toast.rivalGrew', { name: r.name }, 'bad');
     }
-    if (s.day < RIVALS.firstDay || s.rivals.length >= RIVALS.max || this.random() >= RIVALS.chancePerDay) return;
+  },
+
+  /** Pick the day and minute the next rival turns up (null when there are already enough). */
+  scheduleRival(fromDay) {
+    const s = this.s;
+    if (s.rivals.length >= RIVALS.max) {
+      s.nextRival = null;
+      return;
+    }
+    let day = Math.max(fromDay, RIVALS.firstDay);
+    for (let i = 0; i < 60 && this.random() >= RIVALS.chancePerDay; i++) day++;
+    const minute = DAY_START + Math.floor(this.random() * (LAST_ENTRY - DAY_START - 60));
+    s.nextRival = { day, minute };
+  },
+
+  /** Cheat: when the next rival comes. */
+  nextRivalTime() {
+    const n = this.s.nextRival;
+    if (!n) return null;
+    const hh = String(Math.floor(n.minute / 60)).padStart(2, '0');
+    const mm = String(n.minute % 60).padStart(2, '0');
+    return { day: n.day, minute: n.minute, time: `${hh}:${mm}` };
+  },
+
+  /** A new rival: their owner walks to a free spot and starts building. Returns false if there is no room. */
+  spawnRival() {
+    const s = this.s;
+    if (s.rivals.length >= RIVALS.max) return false;
     const sites = this.rivalSites();
     // try a few sites; the owner must be able to walk there
     for (let tries = 0; tries < 8 && sites.length; tries++) {
@@ -179,8 +209,9 @@ export const rivalMethods = {
       this.notify('toast.rivalComing', { name: r.name }, 'bad');
       this.syncRivals();
       this.changed();
-      return;
+      return true;
     }
+    return false;
   },
 
   /** One owner per rival: walks in from the street, builds, then minds the store. */
@@ -238,6 +269,13 @@ export const rivalMethods = {
   },
 
   updateRivals(dt) {
+    const s = this.s;
+    if (s.nextRival === undefined) this.scheduleRival(s.day + 1); // older saves
+    const n = s.nextRival;
+    if (n && (s.day > n.day || (s.day === n.day && s.minute >= n.minute))) {
+      this.spawnRival();
+      this.scheduleRival(s.day + 1);
+    }
     for (const r of this.s.rivals) {
       if (r.status !== 'building') continue;
       r.progress += dt;
@@ -275,13 +313,13 @@ export const rivalMethods = {
 
   buyLauncher() {
     if (this.s.launcher || !this.isOpen) return false;
-    if (this.s.cash < ICBM.launcherPrice) {
+    if (this.s.cash < HIMARS.launcherPrice) {
       this.notify('toast.noCash', {}, 'bad');
       return false;
     }
-    this.s.cash = Math.round((this.s.cash - ICBM.launcherPrice) * 100) / 100;
+    this.s.cash = Math.round((this.s.cash - HIMARS.launcherPrice) * 100) / 100;
     this.s.launcher = true;
-    this.log('ledger.launcher', -ICBM.launcherPrice);
+    this.log('ledger.launcher', -HIMARS.launcherPrice);
     this.notify('toast.launcherBought');
     this.changed();
     return true;
@@ -300,13 +338,21 @@ export const rivalMethods = {
     const r = this.s.rivals.find((x) => x.id === rivalId);
     if (!r || !this.s.launcher || !this.isOpen) return false;
     if (this.rt.missiles.some((m) => m.rivalId === rivalId)) return false; // one is already on its way
-    if (this.s.cash < ICBM.launchCost) {
+    if (this.s.cash < HIMARS.launchCost) {
       this.notify('toast.noCash', {}, 'bad');
       return false;
     }
-    this.s.cash = Math.round((this.s.cash - ICBM.launchCost) * 100) / 100;
-    this.log('ledger.missile', -ICBM.launchCost, { name: r.name });
-    this.rt.missiles.push({ id: `m${this.rt.nextCid++}`, rivalId, t: 0, from: { ...LAUNCHER_POS }, to: this.rivalCenter(r) });
+    this.s.cash = Math.round((this.s.cash - HIMARS.launchCost) * 100) / 100;
+    this.log('ledger.missile', -HIMARS.launchCost, { name: r.name });
+    // a salvo: the rockets leave one after another; the first to land destroys the store
+    const to = this.rivalCenter(r);
+    for (let i = 0; i < HIMARS.rockets; i++) {
+      this.rt.missiles.push({
+        id: `m${this.rt.nextCid++}`, rivalId, main: i === 0, t: -i * 0.18,
+        from: { x: LAUNCHER_POS.x + (i - 1) * 0.15, z: LAUNCHER_POS.z - 0.6 },
+        to: { x: to.x + (i - 1) * 0.9, z: to.z + ((i * 7) % 3 - 1) * 0.8 },
+      });
+    }
     this.notify('toast.launched', { name: r.name });
     this.changed();
     return true;
@@ -314,12 +360,13 @@ export const rivalMethods = {
 
   updateMissiles(dt) {
     for (const m of [...this.rt.missiles]) {
-      m.t += dt / ICBM.flightMinutes;
+      m.t += dt / HIMARS.flightMinutes;
       if (m.t < 1) continue;
       this.rt.missiles = this.rt.missiles.filter((x) => x !== m);
-      this.destroyRival(m.rivalId, m.to);
+      if (m.main) this.destroyRival(m.rivalId, m.to);
+      else this.rt.explosions.push({ id: `e${this.rt.nextCid++}`, x: m.to.x, z: m.to.z, t: 0 });
     }
-    for (const e of this.rt.explosions) e.t += dt / ICBM.blastMinutes;
+    for (const e of this.rt.explosions) e.t += dt / HIMARS.blastMinutes;
     this.rt.explosions = this.rt.explosions.filter((e) => e.t < 1);
   },
 
@@ -338,7 +385,8 @@ export const rivalMethods = {
         c.path = [{ x: c.x, z: SIDEWALK_Z }, ...this.wayHome(c)];
       }
     }
-    s.reputation = Math.max(0, s.reputation - ICBM.reputation);
+    s.reputation = Math.max(0, s.reputation - HIMARS.reputation);
+    if (!s.nextRival) this.scheduleRival(s.day + 1);
     s.totals.missiles = (s.totals.missiles ?? 0) + 1;
     this.notify('toast.boom', { name: r.name }, 'bad');
     this.changed();

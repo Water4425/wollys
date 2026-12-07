@@ -17,3 +17,10 @@
    `server.servlet.session.cookie.secure=true`, `server.forward-headers-strategy=framework`
    and `server.address=127.0.0.1`, and a strong `WOLLY_ADMIN_PASSWORD`.
 4. `backend/package-lock.json` is a stray file (npm was run in `backend/`); it can be deleted.
+
+## Later (asked for, not started)
+
+- Cheats `viewItemIDList()` (list every item with its id) and `addItemToInventory(id)`.
+- Self-scan checkout: costs more to place than a register and needs no cashier. Every now and then a
+  customer needs security to take a look: a 10% chance, plus 10% for every Wolly in the purchase. While
+  a guard is busy there, they are not watching for shoplifters.

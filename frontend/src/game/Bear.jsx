@@ -9,6 +9,7 @@ const torus = new THREE.TorusGeometry(0.2, 0.045, 8, 24);
 const dark = new THREE.MeshStandardMaterial({ color: '#1d1b1e', roughness: 0.35 });
 const ribbon = new THREE.MeshStandardMaterial({ color: '#d7263d', roughness: 0.5 });
 const tag = new THREE.MeshStandardMaterial({ color: '#e9c46a', metalness: 0.6, roughness: 0.3 });
+const teeth = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
 
 const materialCache = new Map();
 function furMaterials(color) {
@@ -70,6 +71,44 @@ function ProceduralBear({ color }) {
   );
 }
 
+/** A plush rabbit, about the size of a bear: round body, big feet, long ears, a cotton tail. */
+function ProceduralRabbit({ color }) {
+  const m = furMaterials(color);
+  return (
+    <group>
+      <Blob material={m.fur} position={[0, 0.34, -0.02]} scale={[0.27, 0.3, 0.27]} />
+      <Blob material={m.light} position={[0, 0.32, 0.14]} scale={[0.17, 0.2, 0.13]} />
+      {/* big feet */}
+      <Blob material={m.fur} position={[-0.14, 0.07, 0.13]} scale={[0.09, 0.07, 0.17]} />
+      <Blob material={m.fur} position={[0.14, 0.07, 0.13]} scale={[0.09, 0.07, 0.17]} />
+      <Blob material={m.inner} position={[-0.14, 0.06, 0.29]} scale={[0.06, 0.05, 0.02]} />
+      <Blob material={m.inner} position={[0.14, 0.06, 0.29]} scale={[0.06, 0.05, 0.02]} />
+      {/* paws */}
+      <Blob material={m.fur} position={[-0.2, 0.36, 0.16]} scale={[0.07, 0.11, 0.07]} />
+      <Blob material={m.fur} position={[0.2, 0.36, 0.16]} scale={[0.07, 0.11, 0.07]} />
+      {/* tail */}
+      <Blob material={m.light} position={[0, 0.2, -0.29]} scale={[0.09, 0.09, 0.08]} />
+      {/* head: cheeks, pink nose, eyes, buck teeth */}
+      <Blob material={m.fur} position={[0, 0.76, 0]} scale={[0.22, 0.21, 0.2]} />
+      <Blob material={m.light} position={[-0.06, 0.7, 0.16]} scale={[0.08, 0.065, 0.06]} />
+      <Blob material={m.light} position={[0.06, 0.7, 0.16]} scale={[0.08, 0.065, 0.06]} />
+      <Blob material={m.inner} position={[0, 0.75, 0.21]} scale={[0.03, 0.022, 0.02]} />
+      <Blob material={dark} position={[-0.085, 0.81, 0.17]} scale={[0.025, 0.03, 0.02]} />
+      <Blob material={dark} position={[0.085, 0.81, 0.17]} scale={[0.025, 0.03, 0.02]} />
+      <Blob material={teeth} position={[0, 0.65, 0.19]} scale={[0.022, 0.025, 0.01]} />
+      {/* long ears, the left one flopping a little */}
+      <group position={[-0.09, 0.93, -0.02]} rotation={[0, 0, 0.25]}>
+        <Blob material={m.fur} position={[0, 0.2, 0]} scale={[0.065, 0.22, 0.04]} />
+        <Blob material={m.inner} position={[0, 0.2, 0.025]} scale={[0.038, 0.17, 0.02]} />
+      </group>
+      <group position={[0.09, 0.93, -0.02]} rotation={[0.2, 0, -0.12]}>
+        <Blob material={m.fur} position={[0, 0.21, 0]} scale={[0.065, 0.23, 0.04]} />
+        <Blob material={m.inner} position={[0, 0.21, 0.025]} scale={[0.038, 0.18, 0.02]} />
+      </group>
+    </group>
+  );
+}
+
 /** Loads the user's mesh (BEAR_MODEL_URL) and tints it per color. */
 function MeshBear({ color }) {
   const { scene } = useGLTF(BEAR_MODEL_URL);
@@ -89,6 +128,9 @@ function MeshBear({ color }) {
 }
 
 export const Bear = memo(function Bear({ color, ...props }) {
+  if (BEAR_COLORS[color]?.kind === 'rabbit') {
+    return <group {...props}><ProceduralRabbit color={color} /></group>;
+  }
   return (
     <group {...props}>
       {BEAR_MODEL_URL ? (

@@ -7,6 +7,7 @@ const TOAST_MS = 4000;
 function translateVars(t, money, vars = {}) {
   const out = { ...vars };
   if (typeof vars.reward === 'number') out.reward = money(vars.reward);
+  if (typeof vars.money === 'number') out.money = money(vars.money);
   if (vars.color) out.color = t(`bear.${vars.color}`);
   if (vars.type) out.type = t(`mkt.${vars.type}`);
   if (vars.goal) out.goal = t(`goal.${vars.goal}`);

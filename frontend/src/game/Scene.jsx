@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { DOOR_X, FURNITURE, LOT_D, LOT_W, PLOT, RIVALS, STORE_START_W, STORE_Z0 } from './catalog.js';
 import { LAUNCHER_POS } from './rivals.js';
 import { BAY_W, BAY_Z, bayX } from './traffic.js';
+import { PAD_AT, PRISON_AT, PRISON_D, PRISON_DOOR, PRISON_W, cellSpot } from './prison.js';
 import { footprint } from './engine.js';
 import { Bear } from './Bear.jsx';
 
@@ -56,6 +57,22 @@ const M = {
   lamp: mat('#fff6d0', { emissive: '#fff2b0', emissiveIntensity: 0.6 }),
   rear: mat('#b3261e', { emissive: '#7a0d08', emissiveIntensity: 0.5 }),
   paint: mat('#f4f4f4'),
+  scanOk: mat('#3ddc84', { emissive: '#22c46a', emissiveIntensity: 1.6 }),
+  concrete: mat('#b9b6ae'),
+  concreteDark: mat('#8f8c86'),
+  prisonWall: mat('#d8d4cc'),
+  bars: mat('#5b6470', { metalness: 0.7, roughness: 0.35 }),
+  barsGood: mat('#2e3a46', { metalness: 0.85, roughness: 0.25 }),
+  prisonShirt: mat('#f28c28'),
+  blanket: mat('#5d7fb8'),
+  blanketGood: mat('#8e3b5e'),
+  mattress: mat('#e9e4d8'),
+  rug: mat('#a2573a'),
+  shard: mat('#cfe8f7', { transparent: true, opacity: 0.7 }),
+  flame: new THREE.MeshBasicMaterial({ color: '#ffb02e' }),
+  flameCore: new THREE.MeshBasicMaterial({ color: '#fff3c2' }),
+  rocketBody: mat('#f5f5f5', { metalness: 0.2, roughness: 0.35 }),
+  rocketBand: mat('#2b4d9b'),
   signBlue: mat('#1f5fbf'),
   rubble: mat('#7b6f66'),
   zone: mat('#5aa9e6', { transparent: true, opacity: 0.3, depthWrite: false }),
@@ -244,11 +261,11 @@ function LandHover({ game, plot }) {
 }
 
 function Outside({ width, depth }) {
-  const span = width + 40;
+  const span = width + 90;
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[width / 2, -0.02, depth / 2]} receiveShadow material={M.grass}>
-        <planeGeometry args={[span, 60]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[width / 2, -0.02, depth / 2 - 10]} receiveShadow material={M.grass}>
+        <planeGeometry args={[span, depth + 80]} />
       </mesh>
       <Box material={M.sidewalk} position={[width / 2, -0.01, depth + 1.4]} scale={[span, 0.02, 2.8]} />
       <Box material={M.street} position={[width / 2, -0.012, depth + 5.3]} scale={[span, 0.02, 5]} />
@@ -556,6 +573,30 @@ function Basket({ items = [], scale = 1 }) {
   );
 }
 
+/** A placed cash register: a counter with a till, facing +z (where the customers stand). */
+function RegisterModel() {
+  return (
+    <group>
+      <Box material={M.counter} position={[0, 0.45, -0.1]} scale={[0.95, 0.9, 0.6]} />
+      <Box material={M.wood} position={[0, 0.92, -0.1]} scale={[1, 0.05, 0.7]} />
+      <Box material={M.metal} position={[0.1, 1.05, -0.15]} scale={[0.35, 0.2, 0.35]} />
+      <Box material={M.screen} position={[0.1, 1.25, -0.05]} scale={[0.25, 0.16, 0.03]} />
+    </group>
+  );
+}
+
+/** "Serve" over a placed register when a customer waits there with no cashier: click to serve. */
+function RegisterSigns({ game, serveLabel }) {
+  return game.s.furniture.filter((f) => f.type === 'register' && game.waitingAt(f.id)).map((f) => (
+    <group key={f.id} position={[f.x + 0.5, 0, f.z + 0.5]}
+      onClick={(e) => { if (isClick(e)) { e.stopPropagation(); game.serveCustomer(); } }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}>
+      <Label text={`❗ ${serveLabel}`} position={[0, 1.8, 0]} height={0.5} bg="#e05780" fg="#ffffff" bounce />
+    </group>
+  ));
+}
+
 /** The basket stand by the entrance: a low stand with a stack of baskets. */
 function BasketStand() {
   return (
@@ -599,9 +640,10 @@ function Alarms({ game }) {
   return game.s.furniture.filter((f) => f.type === 'checkpoint').map((f) => {
     const on = (game.rt.alarms[f.id] ?? 0) > minute;
     const blink = on && Math.floor(minute * 4) % 2 === 0;
+    const scanned = !on && (game.rt.scans[f.id] ?? 0) > minute; // green: scanned, all fine
     return (
       <mesh key={f.id} geometry={sphere} position={[f.x + 0.5, 1.33, f.z + 0.5]} scale={0.08}
-        material={blink ? M.alarmOn : M.alarmOff} />
+        material={blink ? M.alarmOn : scanned ? M.scanOk : M.alarmOff} />
     );
   });
 }
@@ -644,6 +686,7 @@ const Furniture = memo(function Furniture({ f, onOpen, disabled }) {
       {f.type === 'plant' && <Plant />}
       {f.type === 'checkpoint' && <Checkpoint />}
       {f.type === 'baskets' && <BasketStand />}
+      {f.type === 'register' && <RegisterModel />}
       {def.slots > 0 && f.slots.map((color, i) => color && (
         <Bear key={i} color={color} position={slots[i]} scale={scale} />
       ))}
@@ -672,7 +715,7 @@ function Ghost({ game, placing, cell }) {
 
 // ---------- people ----------
 
-function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = false }) {
+function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = false, cuffed = false }) {
   const ref = useRef();
   const legs = useRef([]);
   const arms = useRef([]);
@@ -694,6 +737,12 @@ function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = 
       const arm = arms.current[i];
       if (!arm) continue;
       const holding = carrying && !basket; // a bear in both hands; a basket hangs from the right one
+      if (cuffed) {
+        // hands behind the back
+        arm.rotation.x = 0.55;
+        arm.rotation.z = i ? 0.18 : -0.18;
+        continue;
+      }
       arm.rotation.x = holding ? -0.95 : (i ? swing : -swing) * (basket && i ? 0.3 : 0.8);
       arm.rotation.z = holding ? (i ? 0.25 : -0.25) : (i ? -0.06 : 0.06);
     }
@@ -764,7 +813,7 @@ function People({ game }) {
     <>
       {game.rt.customers.map((c) => (
         <Person key={`c${c.id}`} who={c} shirt={c.shirt} skin={c.skin} carrying={c.carrying} basket={c.basket}
-          items={(c.items ?? []).map((it) => it.color).join(',')} />
+          items={(c.items ?? []).map((it) => it.color).join(',')} cuffed={c.state === 'arrested' || c.state === 'escorted'} />
       ))}
       {game.rt.staff.map((st) => (
         <Person key={`s${st.id}`} who={st} shirt={STAFF_SHIRT[st.role] ?? M.staffShirt} skin="#f1c27d"
@@ -871,20 +920,32 @@ function RivalStore({ game, r, onRival }) {
 }
 
 /** The missile launcher on the grass left of the store. Click it to choose a target. */
+/**
+ * The HIMARS: a six-wheeled truck with an armoured cab in front (+z) and a raised box of six rocket
+ * tubes on the back, aimed up and over the lot. Click it to pick a target.
+ */
 function Launcher({ onClick }) {
   return (
     <group position={[LAUNCHER_POS.x, 0, LAUNCHER_POS.z]}
       onClick={(e) => { if (isClick(e)) { e.stopPropagation(); onClick(); } }}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { document.body.style.cursor = ''; }}>
-      <Box material={M.army} position={[0, 0.3, 0]} scale={[1.4, 0.35, 2.6]} />
-      {[-0.55, 0.55].map((x) => [-0.9, 0, 0.9].map((z) => (
-        <mesh key={`${x}${z}`} geometry={cylinder} material={M.tyre} position={[x, 0.18, z]} rotation={[0, 0, Math.PI / 2]} scale={[0.2, 0.2, 0.2]} />
+      <Box material={M.army} position={[0, 0.42, 0]} scale={[1.3, 0.22, 3.4]} />
+      {[-0.62, 0.62].map((x) => [-1.15, -0.35, 1.15].map((z) => (
+        <mesh key={`${x}${z}`} geometry={cylinder} material={M.tyre} position={[x, 0.3, z]}
+          rotation={[0, 0, Math.PI / 2]} scale={[0.3, 0.22, 0.3]} />
       )))}
-      <Box material={M.army} position={[0, 0.7, 1]} scale={[1.2, 0.5, 0.6]} />
-      <group position={[0, 0.55, -0.4]} rotation={[-0.9, 0, 0]}>
-        <Box material={M.metal} position={[0, 0, 0.9]} scale={[0.5, 0.1, 2]} />
-        <MissileBody position={[0, 0.25, 0.9]} />
+      <Box material={M.army} position={[0, 0.95, 1.25]} scale={[1.3, 0.85, 0.9]} />
+      <Box material={M.glass} position={[0, 1.12, 1.71]} scale={[1.1, 0.3, 0.02]} />
+      <Box material={M.glass} position={[0.66, 1.12, 1.3]} scale={[0.02, 0.3, 0.5]} />
+      <Box material={M.glass} position={[-0.66, 1.12, 1.3]} scale={[0.02, 0.3, 0.5]} />
+      <mesh geometry={cylinder} material={M.metal} position={[0, 0.6, -0.55]} scale={[0.5, 0.12, 0.5]} />
+      <group position={[0, 0.75, -0.2]} rotation={[0.55, 0, 0]}>
+        <Box material={M.army} position={[0, 0.35, -0.9]} scale={[1.05, 0.7, 2.1]} />
+        {[-0.3, 0, 0.3].map((x) => [0.17, 0.52].map((y) => (
+          <mesh key={`${x}${y}`} geometry={cylinder} material={M.tyre} position={[x, y, -1.96]}
+            rotation={[Math.PI / 2, 0, 0]} scale={[0.11, 0.02, 0.11]} />
+        )))}
       </group>
     </group>
   );
@@ -906,7 +967,7 @@ function MissileBody(props) {
   );
 }
 
-const ARC_HEIGHT = 8; // low enough to stay in view
+const ARC_HEIGHT = 7; // a low, fast arc that stays in view
 function arcPoint(m, t) {
   return new THREE.Vector3(
     m.from.x + (m.to.x - m.from.x) * t,
@@ -920,7 +981,9 @@ function Missile({ m }) {
   const ref = useRef();
   const trail = useRef([]);
   useFrame(() => {
-    const t = Math.min(m.t, 0.999);
+    const outer = ref.current?.parent;
+    if (outer) outer.visible = m.t >= 0; // still in the pod
+    const t = Math.min(Math.max(m.t, 0), 0.999);
     const p = arcPoint(m, t);
     const ahead = arcPoint(m, Math.min(1, t + 0.01));
     const g = ref.current;
@@ -937,7 +1000,7 @@ function Missile({ m }) {
   });
   return (
     <group>
-      <group ref={ref}><MissileBody /></group>
+      <group ref={ref}><MissileBody scale={0.55} /></group>
       {Array.from({ length: 10 }, (_, i) => (
         <mesh key={i} ref={(el) => { trail.current[i] = el; }} geometry={sphere} material={M.smoke} />
       ))}
@@ -1066,6 +1129,157 @@ function pTexture() {
   return pTex;
 }
 
+// ---------- the prison and the launch pad ----------
+
+/** A bed that gets better with the cell level: a mat, a cot, a bed, a bed with a blanket, a nice one. */
+function CellBed({ level }) {
+  if (level === 1) return <Box material={M.mattress} position={[0, 0.04, 0]} scale={[0.55, 0.08, 1.1]} />;
+  return (
+    <group>
+      <Box material={level >= 3 ? M.wood : M.metal} position={[0, 0.2, 0]} scale={[0.6, 0.12, 1.15]} />
+      {[-0.25, 0.25].map((x) => [-0.5, 0.5].map((z) => (
+        <Box key={`${x}${z}`} material={M.metal} position={[x, 0.08, z]} scale={[0.05, 0.16, 0.05]} />
+      )))}
+      <Box material={M.mattress} position={[0, 0.3, 0]} scale={[0.56, 0.1, 1.1]} />
+      {level >= 3 && <Box material={M.paper} position={[0, 0.39, -0.42]} scale={[0.4, 0.08, 0.22]} />}
+      {level >= 4 && <Box material={level >= 5 ? M.blanketGood : M.blanket} position={[0, 0.37, 0.15]} scale={[0.58, 0.06, 0.75]} />}
+    </group>
+  );
+}
+
+/** One cell: bed, back wall with a barred window, bars and a door to the corridor; broken parts show. */
+function Cell({ i, cell }) {
+  const c = cellSpot(i);
+  const toCorridor = c.back ? -1 : 1;
+  const bars = cell.level >= 4 ? M.barsGood : M.bars;
+  const nBars = 3 + cell.level;
+  const thick = 0.03 + cell.level * 0.008;
+  const frontZ = c.z + toCorridor * 0.95;
+  const backZ = c.z - toCorridor * 1.0;
+  const frontBars = Array.from({ length: nBars }, (_, k) => -0.62 + (k * 1.24) / (nBars - 1)).filter((x) => Math.abs(x) > 0.3);
+  return (
+    <group>
+      <Box material={M.concreteDark} position={[c.x, 0.01, c.z]} scale={[1.34, 0.02, 1.9]} />
+      <Box material={M.prisonWall} position={[c.x - 0.69, 0.6, c.z]} scale={[0.06, 1.2, 1.9]} />
+      <group position={[c.x - 0.3, 0, c.z - toCorridor * 0.25]}><CellBed level={cell.level} /></group>
+      {cell.level >= 5 && (
+        <>
+          <Box material={M.rug} position={[c.x + 0.3, 0.025, c.z]} scale={[0.5, 0.01, 0.7]} />
+          <Box material={M.lamp} position={[c.x + 0.45, 0.3, c.z - toCorridor * 0.7]} scale={[0.15, 0.6, 0.15]} />
+        </>
+      )}
+      <Box material={M.prisonWall} position={[c.x - 0.45, 0.6, backZ]} scale={[0.5, 1.2, 0.12]} />
+      <Box material={M.prisonWall} position={[c.x + 0.45, 0.6, backZ]} scale={[0.5, 1.2, 0.12]} />
+      <Box material={M.prisonWall} position={[c.x, 0.2, backZ]} scale={[0.42, 0.4, 0.12]} />
+      <Box material={M.prisonWall} position={[c.x, 1.1, backZ]} scale={[0.42, 0.2, 0.12]} />
+      {cell.window
+        ? [-0.12, 0, 0.12].map((dx) => <Box key={dx} material={bars} position={[c.x + dx, 0.7, backZ]} scale={[thick, 0.6, thick]} />)
+        : [0, 1, 2].map((k) => (
+          <Box key={k} material={M.shard} position={[c.x - 0.2 + k * 0.2, 0.03, backZ + toCorridor * 0.25]}
+            scale={[0.1, 0.01, 0.06]} rotation={[0, k, 0]} />
+        ))}
+      {frontBars.map((x) => <Box key={x} material={bars} position={[c.x + x, 0.6, frontZ]} scale={[thick, 1.2, thick]} />)}
+      {cell.door
+        ? [-0.2, -0.07, 0.07, 0.2].map((x) => <Box key={x} material={bars} position={[c.x + x, 0.6, frontZ]} scale={[thick, 1.2, thick]} />)
+        : <Box material={bars} position={[c.x + 0.1, 0.04, frontZ + toCorridor * 0.5]} scale={[0.5, 0.04, 1.1]} rotation={[0, 0.4, 0]} />}
+      {cell.level >= 3 && <Box material={M.screen} position={[c.x + 0.5, 1.2, frontZ - toCorridor * 0.1]} scale={[0.12, 0.08, 0.16]} />}
+    </group>
+  );
+}
+
+function Prisoner({ i, prisoner }) {
+  const c = cellSpot(i);
+  const who = useMemo(() => ({ x: c.x + 0.25, z: c.z, heading: c.back ? Math.PI : 0 }), [c.x, c.z, c.back]);
+  return <Person who={who} shirt={M.prisonShirt} skin={prisoner.skin ?? '#e0ac69'} carrying={null} />;
+}
+
+/** The prison: a concrete block of cells along a corridor, prisoners inside. Click it to manage it. */
+function Prison({ game, onClick, label }) {
+  const cells = game.s.prison.cells;
+  return (
+    <group
+      onClick={(e) => { if (isClick(e)) { e.stopPropagation(); onClick(); } }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}>
+      <Box material={M.concrete} position={[PRISON_AT.x + PRISON_W / 2, 0.005, PRISON_AT.z + PRISON_D / 2]}
+        scale={[PRISON_W + 0.4, 0.02, PRISON_D + 0.4]} />
+      <Box material={M.prisonWall} position={[PRISON_AT.x - 0.1, 0.7, PRISON_AT.z + PRISON_D / 2]} scale={[0.2, 1.4, PRISON_D + 0.4]} />
+      <Box material={M.prisonWall} position={[PRISON_DOOR.x + 0.1, 0.7, PRISON_AT.z + 1.1]} scale={[0.2, 1.4, 2.6]} />
+      <Box material={M.prisonWall} position={[PRISON_DOOR.x + 0.1, 0.7, PRISON_AT.z + PRISON_D - 1.1]} scale={[0.2, 1.4, 2.6]} />
+      {cells.map((cell, i) => <Cell key={i} i={i} cell={cell} />)}
+      {cells.map((cell, i) => cell.prisoner && <Prisoner key={`p${i}`} i={i} prisoner={cell.prisoner} />)}
+      <Label text={`🔒 ${label} (${game.prisoners()}/${cells.length})`}
+        position={[PRISON_DOOR.x - 1.5, 2.1, PRISON_AT.z + PRISON_D / 2]} height={0.42} />
+    </group>
+  );
+}
+
+/** A tall white rocket, base at y = 0. */
+function RocketBody() {
+  return (
+    <group>
+      <mesh geometry={cylinder} material={M.rocketBody} position={[0, 2, 0]} scale={[0.4, 3.4, 0.4]} castShadow />
+      <mesh geometry={cylinder} material={M.rocketBand} position={[0, 2.8, 0]} scale={[0.41, 0.3, 0.41]} />
+      <mesh material={M.nose} position={[0, 4.15, 0]}>
+        <coneGeometry args={[0.4, 0.9, 20]} />
+      </mesh>
+      {[0, 1, 2, 3].map((k) => (
+        <Box key={k} material={M.nose} position={[Math.cos((k * Math.PI) / 2) * 0.5, 0.6, Math.sin((k * Math.PI) / 2) * 0.5]}
+          rotation={[0, -(k * Math.PI) / 2, 0]} scale={[0.3, 0.8, 0.05]} />
+      ))}
+    </group>
+  );
+}
+
+function FlyingRocket({ r }) {
+  const ref = useRef();
+  const flame = useRef();
+  useFrame(() => {
+    const t = r.t;
+    if (ref.current) {
+      ref.current.position.set(PAD_AT.x + t * t * 6, 0.2 + 2 * t + 90 * t * t, PAD_AT.z);
+      ref.current.rotation.z = -t * 0.25;
+    }
+    if (flame.current) flame.current.scale.set(1, 1 + Math.random() * 0.4, 1);
+  });
+  return (
+    <group>
+      <group ref={ref}>
+        <RocketBody />
+        <group ref={flame}>
+          <mesh material={M.flame} position={[0, -0.6, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.38, 1.6, 16]} />
+          </mesh>
+          <mesh material={M.flameCore} position={[0, -0.3, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.2, 0.9, 12]} />
+          </mesh>
+        </group>
+      </group>
+      {[0, 1, 2, 3, 4].map((k) => (
+        <mesh key={k} geometry={sphere} material={M.smoke}
+          position={[PAD_AT.x + Math.cos(k * 1.3) * 1.2, 0.6, PAD_AT.z + Math.sin(k * 1.3) * 1.2]}
+          scale={Math.min(1.6, 0.4 + r.t * 6) * (0.8 + (k % 2) * 0.3)} />
+      ))}
+    </group>
+  );
+}
+
+/** The launch pad with its tower; the rocket waits there and lifts off with flames and smoke. */
+function LaunchPad({ game, onClick }) {
+  const flying = game.rt.rockets[0];
+  return (
+    <group onClick={(e) => { if (isClick(e)) { e.stopPropagation(); onClick(); } }}>
+      <group position={[PAD_AT.x, 0, PAD_AT.z]}>
+        <Box material={M.concrete} position={[0, 0.1, 0]} scale={[3, 0.2, 3]} />
+        <Box material={M.scaffold} position={[1.1, 2.6, 0]} scale={[0.25, 5.2, 0.25]} />
+        {[1, 2, 3, 4].map((k) => <Box key={k} material={M.scaffold} position={[0.75, k * 1.1, 0]} scale={[0.7, 0.06, 0.06]} />)}
+        {!flying && <group position={[0, 0.2, 0]}><RocketBody /></group>}
+      </group>
+      {flying && <FlyingRocket r={flying} />}
+    </group>
+  );
+}
+
 // ---------- weather ----------
 
 const RAIN_DROPS = 1400;
@@ -1106,7 +1320,7 @@ function Ticker({ game }) {
   return null;
 }
 
-export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer, onBuyLand, onRival }) {
+export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer, onBuyLand, onRival, onPrison }) {
   const raining = game.s.event?.key === 'rain';
   const { width, depth } = game.s;
   const [hoverCell, setHoverCell] = useState(null);
@@ -1131,20 +1345,20 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       onPointerMissed={() => { document.body.style.cursor = ''; }}
     >
       <color attach="background" args={[raining ? '#8c98a6' : '#cfe8f7']} />
-      <fog attach="fog" args={raining ? ['#8c98a6', 18, 55] : ['#cfe8f7', 30, 70]} />
+      <fog attach="fog" args={raining ? ['#8c98a6', 22, 75] : ['#cfe8f7', 40, 110]} />
       <hemisphereLight args={[raining ? '#c9d2dc' : '#fff4e6', '#8fb07a', raining ? 0.75 : 0.9]} />
       {raining && <Rain />}
       <directionalLight
         position={[LOT_W / 2 + 6, 16, LOT_D + 6]}
         intensity={raining ? 0.7 : 1.6}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-26}
-        shadow-camera-right={26}
-        shadow-camera-top={26}
-        shadow-camera-bottom={-26}
+        shadow-mapSize={[4096, 4096]}
+        shadow-camera-left={-45}
+        shadow-camera-right={45}
+        shadow-camera-top={45}
+        shadow-camera-bottom={-45}
         shadow-camera-near={1}
-        shadow-camera-far={80}
+        shadow-camera-far={120}
         shadow-bias={-0.0005}
       />
       <OrbitControls
@@ -1152,7 +1366,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
         enableDamping
         maxPolarAngle={1.35}
         minDistance={4}
-        maxDistance={40}
+        maxDistance={70}
         makeDefault
       />
       <Ticker game={game} />
@@ -1181,6 +1395,13 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       {game.s.launcher && <Launcher onClick={() => onRival(null)} />}
       {game.rt.missiles.map((m) => <Missile key={m.id} m={m} />)}
       <Parking count={game.s.parking} />
+      <RegisterSigns game={game} serveLabel={t('scene.serve')} />
+      {game.s.prison && <Prison game={game} onClick={onPrison} label={t('scene.prison')} />}
+      {game.s.spacePad && <LaunchPad game={game} onClick={onPrison} />}
+      {game.rt.prisonPeople.map((p) => (
+        <Person key={p.id} who={p} shirt={M.prisonShirt} skin={p.prisoner?.skin ?? '#e0ac69'} carrying={null}
+          cuffed={p.kind === 'return' || p.kind === 'toRocket'} />
+      ))}
       {game.rt.cars.map((car) => <Car key={car.id} car={car} />)}
       {game.rt.explosions.map((e) => <Explosion key={e.id} e={e} />)}
       {game.rt.rivalPeople.map((p) => (

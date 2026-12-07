@@ -11,6 +11,8 @@ import ComputerPanel from '../ui/ComputerPanel.jsx';
 import ShelfPanel from '../ui/ShelfPanel.jsx';
 import { BuyLand, DaySummary, GameOver, Help, RivalDialog } from '../ui/Dialogs.jsx';
 import AdminPanel from '../ui/AdminPanel.jsx';
+import PrisonPanel from '../ui/PrisonPanel.jsx';
+import { weekday } from './engine.js';
 
 const AUTOSAVE_MS = 15_000;
 const HELP_SEEN = 'wolly.helpSeen';
@@ -72,6 +74,9 @@ function GameView({ game, user, onLogout, onNewGame }) {
   const [rivalPanel, setRivalPanel] = useState(null); // null | {id}: a rival store (or the launcher) was clicked
   const openRival = useCallback((id) => setRivalPanel({ id }), []);
   const closeRival = useCallback(() => setRivalPanel(null), []);
+  const [prisonOpen, setPrisonOpen] = useState(false);
+  const openPrison = useCallback(() => setPrisonOpen(true), []);
+  const closePrison = useCallback(() => setPrisonOpen(false), []);
   const saving = useRef(Promise.resolve());
 
   // ---------- saving ----------
@@ -126,9 +131,22 @@ function GameView({ game, user, onLogout, onNewGame }) {
       console.info(`Cash is now ${game.s.cash}`);
       return game.s.cash;
     };
+    // when the next rival store will be founded: viewNextRivalStoreCreationTime() in the console
+    window.viewNextRivalStoreCreationTime = () => {
+      const n = game.nextRivalTime();
+      if (!n) {
+        console.info('No rival is coming: there are already as many as there can be.');
+        return null;
+      }
+      const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+      const text = `Day ${n.day} (${days[weekday(n.day)]}) at ${n.time}`;
+      console.info(`The next rival store will be founded on ${text}.`);
+      return { day: n.day, weekday: days[weekday(n.day)], hour: Math.floor(n.minute / 60), minute: n.minute % 60, time: n.time, text };
+    };
     if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
     return () => {
       delete window.addMoney;
+      delete window.viewNextRivalStoreCreationTime;
       delete window.wolly;
     };
   }, [game, save]);
@@ -208,13 +226,14 @@ function GameView({ game, user, onLogout, onNewGame }) {
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
           onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} onBuyLand={setLandToBuy}
-          onRival={openRival} />
+          onRival={openRival} onPrison={openPrison} />
         <Banners game={game} placing={placing} onCancelPlacing={() => setPlacing(null)} />
         <Toasts game={game} version={version} />
       </main>
       <StockBar game={game} placing={placing} onPlace={startPlacing} />
 
-      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} />}
+      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} onPrison={openPrison} />}
+      {prisonOpen && game.s.prison && <PrisonPanel game={game} onClose={closePrison} />}
       {landToBuy && <BuyLand game={game} plot={landToBuy} onClose={closeLand} />}
       {rivalPanel && <RivalDialog game={game} rivalId={rivalPanel.id} onClose={closeRival} />}
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}

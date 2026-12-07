@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import {
   BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING, PARKING, PLOT,
+  PLUSH_KINDS, PRISON, SELL_BACK, plushKind,
 } from '../game/catalog.js';
 import { weekday } from '../game/engine.js';
 import { PriceRow } from './ShelfPanel.jsx';
@@ -10,10 +11,10 @@ import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 import { arrivalTime, clock } from './format.js';
 
-const TABS = ['bears', 'furniture', 'staff', 'marketing', 'orders', 'store', 'goals', 'finance'];
+const TABS = ['bears', 'furniture', 'staff', 'marketing', 'orders', 'store', 'sell', 'goals', 'finance'];
 const ROLE_ICON = { cashier: '💁', stocker: '📦', guard: '🛡️', cleaner: '🧹' };
 const TAB_ICON = {
-  bears: '🧸', furniture: '🗄️', staff: '🧑‍💼', marketing: '📣', orders: '📝', store: '🏬', goals: '🏆', finance: '📊',
+  bears: '🧸', furniture: '🗄️', staff: '🧑‍💼', marketing: '📣', orders: '📝', store: '🏬', sell: '🏷️', goals: '🏆', finance: '📊',
 };
 const AD_ICON = { flyers: '📄', newspaper: '📰', radio: '📻' };
 
@@ -23,8 +24,11 @@ function BearsTab({ game }) {
   return (
     <>
       <p className="note">⭐ {t('pc.originalNote')}</p>
+      {PLUSH_KINDS.map((kind) => (
+      <div key={kind}>
+      <h3>{kind === 'rabbit' ? '🐰' : '🧸'} {t(`plush.${kind}`)}</h3>
       <div className="shop-list">
-        {BEAR_KEYS.map((k) => {
+        {BEAR_KEYS.filter((k) => plushKind(k) === kind).map((k) => {
           const c = BEAR_COLORS[k];
           const sale = game.saleDiscount(k);
           return (
@@ -56,6 +60,8 @@ function BearsTab({ game }) {
           );
         })}
       </div>
+      </div>
+      ))}
     </>
   );
 }
@@ -112,14 +118,78 @@ function StaffTab({ game }) {
       <h3>{t('pc.employees')}</h3>
       {staff.length === 0 ? <p className="muted">{t('pc.staffNone')}</p> : (
         <ul className="plain-list">
-          {staff.map((e) => (
-            <li key={e.id} className="row spread">
-              <span><strong>{e.name}</strong> · {t(`role.${e.role}`)} · <span className="muted">{t('pc.since', { day: e.hiredDay })}</span></span>
-              <button className="btn ghost small" onClick={() => game.fire(e.id)}>{t('pc.fire')}</button>
-            </li>
-          ))}
+          {staff.map((e) => {
+            const lv = game.level(e);
+            return (
+              <li key={e.id} className="row spread staff-row">
+                <span>
+                  <strong>{e.name}</strong> · {t(`role.${e.role}`)}
+                  {' · '}<span className="stars" title={t('pc.skillTip')}>{'★'.repeat(lv)}{'☆'.repeat(5 - lv)}</span>
+                  {lv < 5 && <span className="xp"><span style={{ width: `${Math.round(game.levelProgress(e) * 100)}%` }} /></span>}
+                  {' · '}<span className="muted">{t('pc.since', { day: e.hiredDay })}</span>
+                </span>
+                <span className="row">
+                  {e.role === 'cashier' && (
+                    <select value={e.register ?? 'main'} onChange={(ev) => game.assignCashier(e.id, ev.target.value === 'main' ? 'main' : Number(ev.target.value))}
+                      aria-label={t('pc.registerFor', { name: e.name })}>
+                      {game.registers().map((r, i) => (
+                        <option key={r.id} value={r.id}>{r.id === 'main' ? t('pc.registerMain') : t('pc.registerN', { n: i + 1 })}</option>
+                      ))}
+                    </select>
+                  )}
+                  <button className="btn ghost small" onClick={() => game.fire(e.id)}>{t('pc.fire')}</button>
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
+    </>
+  );
+}
+
+/** Sell stock you do not need for half of what it cost. */
+function SellTab({ game }) {
+  const { t, money } = useI18n();
+  const inv = game.s.inventory;
+  const bears = BEAR_KEYS.filter((k) => inv.bears[k] > 0);
+  const furniture = FURNITURE_KEYS.filter((k) => inv.furniture[k] > 0);
+  return (
+    <>
+      <p className="muted">{t('sell.note', { pct: Math.round(SELL_BACK * 100) })}</p>
+      {bears.length + furniture.length === 0 && <p className="muted">{t('sell.nothing')}</p>}
+      <div className="shop-list">
+        {bears.map((k) => {
+          const each = BEAR_COLORS[k].cost * SELL_BACK;
+          return (
+            <div key={k} className="shop-item">
+              <div className="shop-info">
+                <div className="shop-name"><Swatch color={k} /> {t(`bear.${k}`)} <span className="badge">{inv.bears[k]}</span></div>
+                <div className="muted small-text">{t('sell.each', { price: money(each) })}</div>
+              </div>
+              <div className="shop-buy">
+                <button className="btn small" onClick={() => game.sellBears(k, 1)}>{t('sell.one', { price: money(each) })}</button>
+                <button className="btn small" onClick={() => game.sellBears(k, inv.bears[k])}>
+                  {t('sell.all', { price: money(each * inv.bears[k]) })}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {furniture.map((k) => (
+          <div key={k} className="shop-item">
+            <div className="shop-info">
+              <div className="shop-name">{FURNITURE_ICON[k]} {t(`furniture.${k}`)} <span className="badge">{inv.furniture[k]}</span></div>
+            </div>
+            <div className="shop-buy">
+              <button className="btn small" onClick={() => game.sellFurniture(k)}>
+                {t('sell.one', { price: money(FURNITURE[k].price * SELL_BACK) })}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="muted small-text">{t('sell.placed')}</p>
     </>
   );
 }
@@ -224,7 +294,7 @@ function GoalsTab({ game }) {
 const PLOT_ICON = { owned: '🏬', home: '🏠', buyable: '', rival: '🏪' };
 
 /** A map of the lot: click a plot next to the store to buy it. */
-function StoreTab({ game, onBuyLand }) {
+function StoreTab({ game, onBuyLand, onPrison }) {
   const { t, money } = useI18n();
   const price = game.landPrice();
   const cells = game.s.land.length * PLOT * PLOT;
@@ -254,6 +324,18 @@ function StoreTab({ game, onBuyLand }) {
           🚗 {t('parking.buy', { price: money(PARKING.price) })}
         </button>
       ) : <p className="muted">{t('parking.full')}</p>}
+      <h3>🔒 {t('prison.title')}</h3>
+      {game.s.prison ? (
+        <p>{t('prison.summary', { n: game.prisoners(), cells: game.s.prison.cells.length })}{' '}
+          <button className="btn small" onClick={onPrison}>{t('prison.open')}</button></p>
+      ) : (
+        <>
+          <p className="muted">{t('prison.pitch')}</p>
+          <button className="btn" disabled={game.s.cash < PRISON.buildPrice || !game.isOpen} onClick={() => game.buildPrison()}>
+            🔒 {t('prison.build', { price: money(PRISON.buildPrice) })}
+          </button>
+        </>
+      )}
       <h3>🏪 {t('rival.title')}</h3>
       <RivalsPanel game={game} />
     </>
@@ -394,12 +476,12 @@ function FinanceTab({ game }) {
   );
 }
 
-export default function ComputerPanel({ game, onClose, onBuyLand }) {
+export default function ComputerPanel({ game, onClose, onBuyLand, onPrison }) {
   const { t, money } = useI18n();
   const [tab, setTab] = useState('bears');
   const Tab = {
     bears: BearsTab, furniture: FurnitureTab, staff: StaffTab, marketing: MarketingTab, orders: OrdersTab,
-    store: StoreTab, goals: GoalsTab, finance: FinanceTab,
+    store: StoreTab, sell: SellTab, goals: GoalsTab, finance: FinanceTab,
   }[tab];
   const offers = game.s.specialOrders.filter((o) => o.status === 'offer').length;
   return (
@@ -413,7 +495,7 @@ export default function ComputerPanel({ game, onClose, onBuyLand }) {
           </button>
         ))}
       </div>
-      <div className="tab-body"><Tab game={game} onBuyLand={onBuyLand} /></div>
+      <div className="tab-body"><Tab game={game} onBuyLand={onBuyLand} onPrison={onPrison} /></div>
     </Modal>
   );
 }

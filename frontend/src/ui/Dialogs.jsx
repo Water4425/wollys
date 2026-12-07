@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { COSTS, ICBM, PLOT, RIVALS } from '../game/catalog.js';
+import { COSTS, HIMARS, PLOT, RIVALS } from '../game/catalog.js';
 import { useI18n } from '../i18n.jsx';
 import Modal from './Modal.jsx';
 
@@ -20,9 +20,9 @@ function RivalRow({ game, r }) {
         </div>
       </div>
       {game.s.launcher && (
-        <button className="btn danger small" disabled={flying || game.s.cash < ICBM.launchCost || !game.isOpen}
+        <button className="btn danger small" disabled={flying || game.s.cash < HIMARS.launchCost || !game.isOpen}
           onClick={() => game.launchMissile(r.id)}>
-          {flying ? `🚀 ${t('rival.inFlight')}` : `🚀 ${t('rival.launch', { price: money(ICBM.launchCost) })}`}
+          {flying ? `🚀 ${t('rival.inFlight')}` : `🚀 ${t('rival.launch', { price: money(HIMARS.launchCost) })}`}
         </button>
       )}
     </div>
@@ -38,12 +38,12 @@ export function RivalsPanel({ game, rivalId = null }) {
       {rivals.length === 0 && <p className="muted">{t('rival.none')}</p>}
       {rivals.map((r) => <RivalRow key={r.id} game={game} r={r} />)}
       {game.s.launcher ? (
-        <p className="muted small-text">{t('rival.warn', { rep: ICBM.reputation })}</p>
+        <p className="muted small-text">{t('rival.warn', { rep: HIMARS.reputation })}</p>
       ) : (
         <div className="rival-launcher">
-          <p className="muted">{t('rival.noLauncher', { price: money(ICBM.launcherPrice), launch: money(ICBM.launchCost) })}</p>
-          <button className="btn" disabled={game.s.cash < ICBM.launcherPrice || !game.isOpen} onClick={() => game.buyLauncher()}>
-            🚀 {t('rival.buyLauncher', { price: money(ICBM.launcherPrice) })}
+          <p className="muted">{t('rival.noLauncher', { price: money(HIMARS.launcherPrice), launch: money(HIMARS.launchCost) })}</p>
+          <button className="btn" disabled={game.s.cash < HIMARS.launcherPrice || !game.isOpen} onClick={() => game.buyLauncher()}>
+            🚀 {t('rival.buyLauncher', { price: money(HIMARS.launcherPrice) })}
           </button>
         </div>
       )}
