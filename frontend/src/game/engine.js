@@ -19,6 +19,9 @@ const PLOTS_W = LOT_W / PLOT;
 const PLOTS_D = LOT_D / PLOT;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** The way a piece of furniture faces (its local +z) for rot 0..3. */
+/** advanceTime() runs at most this many minutes (30 days) at a time. */
+const ADVANCE_MAX = 30 * 24 * 60;
+
 export const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
 
 /** Index i with probability weights[i] (weights add up to 1), for a random number r in [0, 1). */
@@ -1132,6 +1135,38 @@ export class Game {
       if (this.isOpen) this.checkGoals();
       this.emit();
     }
+  }
+
+  /**
+   * Runs the game forward by `minutes` of clock time, as if that much time had passed: customers
+   * shop, staff work, deliveries arrive. The night (20:00 to 08:00) is skipped as always: a day that
+   * ends on the way starts the next morning, and the end-of-day report is kept only when the time
+   * runs out during the night. Returns where the clock ends up, or null when nothing can run.
+   */
+  advanceTime(minutes) {
+    minutes = Number(minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0 || this.s.gameOver) return null;
+    minutes = Math.min(minutes, ADVANCE_MAX);
+    const paused = this.paused;
+    this.paused = false;
+    const night = 24 * 60 - (DAY_END - DAY_START);
+    let left = minutes;
+    while (left > 1e-9 && !this.s.gameOver) {
+      if (this.s.summary) {
+        // closed for the night: the next morning comes once the night has passed
+        if (left < night) break;
+        left -= night;
+        this.startNextDay();
+        continue;
+      }
+      const step = Math.max(0.001, Math.min(0.5, left, DAY_END - this.s.minute)); // never stuck at closing time
+      this.tick(step / GAME_MINUTES_PER_SECOND);
+      left -= step;
+    }
+    this.paused = paused;
+    this.dirty = true;
+    this.emit();
+    return { day: this.s.day, minute: Math.floor(this.s.minute), closed: !!this.s.summary };
   }
 
   spawnCustomers(dt) {

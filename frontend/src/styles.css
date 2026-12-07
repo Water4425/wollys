@@ -333,3 +333,5 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .cell-card.full { border-color: #f28c28; background: #fff3e6; }
 .cell-card.broken { border-color: #c62828; }
 .row.wrap { flex-wrap: wrap; gap: 0.35em; }
+
+.menu-pop .danger-text { color: #c62828; }

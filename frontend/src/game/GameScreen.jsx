@@ -50,6 +50,8 @@ export default function GameScreen({ user, onLogout }) {
     const g = new Game(null);
     g.dirty = true;
     setGame(g);
+    // save the fresh start right away, so a reload cannot bring the old store back
+    api.saveGame(g.serialize()).then(() => { g.dirty = false; }, () => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) {
@@ -143,10 +145,25 @@ function GameView({ game, user, onLogout, onNewGame }) {
       console.info(`The next rival store will be founded on ${text}.`);
       return { day: n.day, weekday: days[weekday(n.day)], hour: Math.floor(n.minute / 60), minute: n.minute % 60, time: n.time, text };
     };
+    // time skip: advanceTime(60) runs the game an hour forward
+    window.advanceTime = (minutes) => {
+      const r = game.advanceTime(minutes);
+      if (!r) {
+        console.warn('advanceTime needs a number of minutes above 0, for example advanceTime(60) for an hour');
+        return null;
+      }
+      save();
+      const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+      const time = `${String(Math.floor(r.minute / 60)).padStart(2, '0')}:${String(r.minute % 60).padStart(2, '0')}`;
+      const text = r.closed ? `Day ${r.day} (${days[weekday(r.day)]}), closed for the night` : `Day ${r.day} (${days[weekday(r.day)]}) at ${time}`;
+      console.info(`It is now ${text}. Cash: ${game.s.cash}`);
+      return { day: r.day, weekday: days[weekday(r.day)], time, closed: r.closed, cash: game.s.cash, text };
+    };
     if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
     return () => {
       delete window.addMoney;
       delete window.viewNextRivalStoreCreationTime;
+      delete window.advanceTime;
       delete window.wolly;
     };
   }, [game, save]);

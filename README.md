@@ -106,6 +106,9 @@ Both development and production builds have a money cheat for every player, admi
 not: `addMoney(1000)` in the browser console (a negative number takes money away). It saves the
 game right away, prints the new cash and shows up in the ledger as “Cheat”.
 `viewNextRivalStoreCreationTime()` tells the day and hour the next rival store will be founded.
+`advanceTime(60)` runs the game forward that many minutes (60 is an hour, 1440 a day, at most 30
+days at once); the night is skipped as usual, and it works while paused.
+To start over, choose **Reset all progress** in the account menu (top right) and confirm.
 After updating, restart
 the server (Ctrl+C, then `./run.sh`) and reload the page, or the browser keeps running the old game.
 

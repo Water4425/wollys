@@ -45,7 +45,7 @@ function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
               </div>
             </div>
           ) : (
-            <button className="btn small wide" onClick={() => setConfirming(true)}>🔄 {t('hud.newGame')}</button>
+            <button className="btn small wide danger-text" onClick={() => setConfirming(true)}>🔄 {t('hud.newGame')}</button>
           )}
           <button className="btn small wide" onClick={onLogout}>🚪 {t('auth.logout')}</button>
         </div>

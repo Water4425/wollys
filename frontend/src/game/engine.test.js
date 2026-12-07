@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, isHomePlot, FRONT } from './engine.js';
 import {
-  DAY_END, DELIVERY_MINUTES, BEAR_COLORS, PRISON, SPACE, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
+  DAY_END, DAY_START, DELIVERY_MINUTES, BEAR_COLORS, PRISON, SPACE, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
 } from './catalog.js';
 
 function seeded(seed = 1) {
@@ -839,4 +839,26 @@ test('space: a prisoner goes up in a rocket and is never seen again; thieves get
   assert.ok(g.theftChance() < theft);
   runMinutes(g, SPACE.flightMinutes + 1);
   assert.equal(g.rt.rockets.length, 0, 'gone');
+});
+
+test('advanceTime: runs the clock forward, skips the night, works while paused', () => {
+  const g = new Game(null, { random: seeded(8) });
+  g.paused = true;
+  const start = g.s.minute;
+  let r = g.advanceTime(60);
+  assert.equal(r.day, 1);
+  assert.ok(Math.abs(g.s.minute - (start + 60)) < 0.01, 'one hour later');
+  assert.equal(g.paused, true, 'still paused afterwards');
+  assert.ok(g.s.dayStats.customers > 0, 'customers came in that hour');
+  // to 19:00, then 3 hours: the day ends and it is night
+  g.advanceTime(19 * 60 - g.s.minute);
+  r = g.advanceTime(180);
+  assert.equal(r.closed, true);
+  assert.ok(g.s.summary);
+  // a whole day: from 08:00 on day 2 to 08:00 on day 3
+  g.startNextDay();
+  r = g.advanceTime(24 * 60);
+  assert.deepEqual([r.day, r.minute, r.closed], [3, DAY_START, false]);
+  assert.equal(g.advanceTime(0), null);
+  assert.equal(g.advanceTime('x'), null);
 });
