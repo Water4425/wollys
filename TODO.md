@@ -23,7 +23,10 @@
 - Fix: cash registers cannot be placed in some spots where they should fit. (The check wants the
   cell in front free for the queue, inside the store and reachable; one of those rules is probably
   too strict, for example next to a wall or with other rotations.)
-
+- Doors that open and close:
+  - store doors that open automatically when someone walks up;
+  - a prison building door and a door on every cell, opened by the guard while escorting a
+    prisoner in or out (to a cell, to the rocket) and shut again behind them.
 - Cheats `viewItemIDList()` (list every item with its id) and `addItemToInventory(id)`.
 - Self-scan checkout: costs more to place than a register and needs no cashier. Every now and then a
   customer needs security to take a look: a 10% chance, plus 10% for every Wolly in the purchase. While
