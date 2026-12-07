@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <!-- the game has its own translations; browser auto-translate only garbles them -->
     <meta name="google" content="notranslate" />
+    <script>
+      // mark the page with the player's language right away (the same choice as src/i18n.jsx), so a
+      // browser never mistakes Dutch "beer" (bear) for English and translates it to "bier"
+      try {
+        var langs = ['en', 'nl', 'ru'];
+        var lang = localStorage.getItem('wolly.lang');
+        if (langs.indexOf(lang) < 0) lang = (navigator.language || 'en').toLowerCase().slice(0, 2);
+        document.documentElement.lang = langs.indexOf(lang) < 0 ? 'en' : lang;
+      } catch (e) { /* keep "en" */ }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Log in</title>
   </head>
