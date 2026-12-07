@@ -1,0 +1,31 @@
+name: Count lines of code
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  count-lines:
+    name: Count source lines
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install cloc
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cloc
+
+      - name: Count source lines
+        shell: bash
+        run: |
+          cloc . \
+            --md \
+            --exclude-dir=.git,node_modules,packages,vendor,test,tests,__tests__,spec,specs,coverage,dist,build,target,.next \
+            --not-match-f='(^|/)[^/]*(\.test|\.spec)\.[^/]+$' \
+            | tee /tmp/loc-report.md
+          cat /tmp/loc-report.md >> "$GITHUB_STEP_SUMMARY"
