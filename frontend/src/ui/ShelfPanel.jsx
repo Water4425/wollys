@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react';
+import { useI18n } from '../i18n.jsx';
+import { BEAR_COLORS, BEAR_KEYS, FURNITURE } from '../game/catalog.js';
+import Modal from './Modal.jsx';
+import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
+
+function PriceRow({ game, f, color }) {
+  const { t, money } = useI18n();
+  const price = game.priceOf(f, color);
+  const [text, setText] = useState(String(price));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) setText(String(price));
+  }, [price, editing]);
+  const def = BEAR_COLORS[color];
+  const commit = () => {
+    setEditing(false);
+    if (!game.setPrice(f.id, color, text.replace(',', '.'))) setText(String(price));
+  };
+  const margin = price - def.cost;
+  const tooHigh = price > def.suggested * 1.3;
+  return (
+    <tr>
+      <td><Swatch color={color} /> {t(`bear.${color}`)}</td>
+      <td>
+        <span className="price-input">€
+          <input type="number" min="0" step="0.5" value={text}
+            onFocus={() => setEditing(true)} onChange={(e) => setText(e.target.value)} onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        </span>
+      </td>
+      <td className="muted small-text">
+        <button className="link" onClick={() => game.setPrice(f.id, color, def.suggested)}>{t('shelf.suggested', { p: money(def.suggested) })}</button>
+      </td>
+      <td className={`small-text ${margin < 0 ? 'neg' : tooHigh ? 'warn' : 'pos'}`}>{t('shelf.margin', { m: money(margin) })}</td>
+    </tr>
+  );
+}
+
+export default function ShelfPanel({ game, id, onClose, onMove }) {
+  const { t } = useI18n();
+  const f = game.findFurniture(id);
+  const inv = game.s.inventory.bears;
+  const inStock = BEAR_KEYS.filter((k) => inv[k] > 0);
+  const [pick, setPick] = useState(null);
+  const selected = pick && inv[pick] > 0 ? pick : (f?.lastColor && inv[f.lastColor] > 0 ? f.lastColor : inStock[0] ?? null);
+
+  useEffect(() => {
+    if (!f) onClose();
+  }, [f, onClose]);
+  if (!f) return null;
+
+  const def = FURNITURE[f.type];
+  const filled = f.slots.filter(Boolean).length;
+  const onShelf = [...new Set(f.slots.filter(Boolean))];
+  const priceColors = [...onShelf, ...BEAR_KEYS.filter((k) => !onShelf.includes(k))];
+
+  const footer = (
+    <div className="row">
+      <button className="btn" onClick={() => onMove(f)}>✋ {t('shelf.move')}</button>
+      <button className="btn" onClick={() => { game.pickUp(f.id); onClose(); }}>📦 {t('shelf.storeAway')}</button>
+    </div>
+  );
+
+  return (
+    <Modal title={`${FURNITURE_ICON[f.type]} ${t(`furniture.${f.type}`)}`} onClose={onClose} className="shelf" footer={footer}>
+      {def.slots === 0 ? <p>🪴 {t('shelf.plant')}</p> : (
+        <>
+          <section>
+            <h3>{t('shelf.addColor')}</h3>
+            {inStock.length === 0 ? <p className="muted">{t('shelf.noBears')}</p> : (
+              <div className="color-pick">
+                {inStock.map((k) => (
+                  <button key={k} className={`chip btn ${selected === k ? 'selected' : ''}`} onClick={() => setPick(k)} title={t(`bear.${k}`)}>
+                    <Swatch color={k} /> {inv[k]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          <section>
+            <div className="row spread">
+              <h3>{t('shelf.slots', { n: filled, max: f.slots.length })}</h3>
+              <div className="row">
+                <button className="btn small" disabled={!selected || filled === f.slots.length} onClick={() => game.fillShelf(f.id, selected)}>
+                  ➕ {t('shelf.fill')}
+                </button>
+                <button className="btn small" disabled={!filled} onClick={() => game.clearShelf(f.id)}>↩️ {t('shelf.clear')}</button>
+              </div>
+            </div>
+            <p className="muted small-text">{t('shelf.clickSlot')}</p>
+            <div className={`slot-grid slots-${f.type}`}>
+              {f.slots.map((c, i) => (
+                <button key={i} className={`slot ${c ? 'full' : 'empty'}`}
+                  disabled={!c && !selected}
+                  title={c ? t(`bear.${c}`) : selected ? t(`bear.${selected}`) : ''}
+                  onClick={() => (c ? game.removeBear(f.id, i) : game.addBear(f.id, i, selected))}>
+                  {c ? <span className="slot-bear" style={{ background: BEAR_COLORS[c].hex }}>🧸</span> : '+'}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h3>{t('shelf.prices')}</h3>
+            <table className="table prices">
+              <tbody>
+                {priceColors.map((k) => <PriceRow key={k} game={game} f={f} color={k} />)}
+              </tbody>
+            </table>
+          </section>
+          <section>
+            <label className="field inline">
+              <span>{t('shelf.restock')}</span>
+              <select value={f.restock ?? ''} onChange={(e) => game.setRestock(f.id, e.target.value || null)}>
+                <option value="">{t('shelf.restockNone')}</option>
+                {BEAR_KEYS.map((k) => <option key={k} value={k}>{t(`bear.${k}`)}</option>)}
+              </select>
+            </label>
+          </section>
+        </>
+      )}
+    </Modal>
+  );
+}

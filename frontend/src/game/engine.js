@@ -1,0 +1,954 @@
+// The game simulation. Plain JavaScript with no React or Three.js, so it can be unit tested.
+//
+// `game.s` is the saved state (plain JSON). `game.rt` holds runtime-only things such as
+// customers walking around; those are not saved (closing time clears them anyway).
+
+import {
+  BANKRUPT_LIMIT, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  DELIVERY_MINUTES, DEPTH, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, EXPANSIONS, EXPANSION_WIDTH, FURNITURE,
+  FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
+  QUEUE_PATIENCE, START_CASH, START_REPUTATION, START_WIDTH, WALK_SPEED,
+} from './catalog.js';
+
+export const SAVE_VERSION = 1;
+const round2 = (n) => Math.round(n * 100) / 100;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function emptyStats() {
+  return { revenue: 0, cogs: 0, sales: 0, customers: 0, noStock: 0, tooExpensive: 0, walkedOut: 0 };
+}
+
+export function newState() {
+  const bears = {};
+  for (const k of BEAR_KEYS) bears[k] = 0;
+  const furniture = {};
+  for (const k of FURNITURE_KEYS) furniture[k] = 0;
+  furniture.shelf_small = 1; // a starter shelf, still to be placed
+  return {
+    version: SAVE_VERSION,
+    cash: START_CASH,
+    day: 1,
+    minute: DAY_START,
+    width: START_WIDTH,
+    depth: DEPTH,
+    expansions: 0,
+    reputation: START_REPUTATION,
+    furniture: [],
+    inventory: { bears, furniture },
+    packages: [],
+    employees: [],
+    dayStats: emptyStats(),
+    weekStats: emptyStats(),
+    reports: [],
+    ledger: [],
+    summary: null,
+    gameOver: false,
+    nextId: 1,
+  };
+}
+
+/** Fill in fields that older saves may lack. */
+function migrate(saved) {
+  const s = { ...newState(), ...saved };
+  s.inventory = {
+    bears: { ...newState().inventory.bears, ...(saved.inventory?.bears ?? {}) },
+    furniture: { ...Object.fromEntries(FURNITURE_KEYS.map((k) => [k, 0])), ...(saved.inventory?.furniture ?? {}) },
+  };
+  s.dayStats = { ...emptyStats(), ...(saved.dayStats ?? {}) };
+  s.weekStats = { ...emptyStats(), ...(saved.weekStats ?? {}) };
+  for (const f of s.furniture) {
+    f.prices ??= {};
+    f.rev ??= 0;
+    f.slots ??= new Array(FURNITURE[f.type].slots).fill(null);
+  }
+  return s;
+}
+
+export function footprint(type, rot) {
+  const def = FURNITURE[type];
+  return rot % 2 === 0 ? { w: def.w, d: def.d } : { w: def.d, d: def.w };
+}
+
+export function weekday(day) {
+  return (day - 1) % DAYS_PER_WEEK; // 0 = Monday
+}
+
+export class Game {
+  constructor(saved, { random = Math.random } = {}) {
+    this.s = saved ? migrate(saved) : newState();
+    this.random = random;
+    this.rt = { customers: [], queue: [], staff: [], nextCid: 1 };
+    this.listeners = new Set();
+    this.events = [];
+    this.version = 0;
+    this.dirty = false;
+    this.paused = false;
+    this.emitTimer = 0;
+    this.syncStaff();
+  }
+
+  // ---------- subscription (for React) ----------
+
+  subscribe = (fn) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  getVersion = () => this.version;
+
+  emit() {
+    this.version++;
+    for (const fn of this.listeners) fn();
+  }
+
+  changed() {
+    this.dirty = true;
+    this.emit();
+  }
+
+  /** Something to show the player as a notification; `key` is an i18n key. */
+  notify(key, vars = {}, kind = 'info') {
+    this.events.push({ id: `${Date.now()}-${Math.random()}`, key, vars, kind });
+    if (this.events.length > 20) this.events.shift();
+  }
+
+  log(key, amount, vars = {}) {
+    this.s.ledger.unshift({ day: this.s.day, minute: Math.floor(this.s.minute), key, amount: round2(amount), vars });
+    if (this.s.ledger.length > 60) this.s.ledger.length = 60;
+  }
+
+  serialize() {
+    return JSON.stringify(this.s);
+  }
+
+  // ---------- time ----------
+
+  get absMinute() {
+    return (this.s.day - 1) * 1440 + this.s.minute;
+  }
+
+  get isOpen() {
+    return !this.s.summary && !this.s.gameOver;
+  }
+
+  // ---------- layout ----------
+
+  get layout() {
+    const d = this.s.depth;
+    return {
+      door: { x: DOOR_X, z: d - 1 },
+      register: { x: 0, z: d - 2 },
+      checkout: { x: 1, z: d - 2 },
+      queueLane: [{ x: 1, z: d - 2 }, { x: 1, z: d - 3 }, { x: 1, z: d - 4 }],
+      staffDoor: { x: 1, z: 0 },
+      outsideDoor: { x: DOOR_X + 0.5, z: d + 0.9 },
+      deliverySpot: { x: DOOR_X + 2.4, z: d + 1.1 },
+      homeSpot: { x: 1.5, z: -1.2 },
+    };
+  }
+
+  isReserved(x, z) {
+    const L = this.layout;
+    const same = (c) => c.x === x && c.z === z;
+    return same(L.door) || same(L.register) || same(L.staffDoor) || L.queueLane.some(same);
+  }
+
+  inBounds(x, z) {
+    return x >= 0 && z >= 0 && x < this.s.width && z < this.s.depth;
+  }
+
+  cellsOf(type, x, z, rot) {
+    const { w, d } = footprint(type, rot);
+    const cells = [];
+    for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) cells.push({ x: x + i, z: z + j });
+    return cells;
+  }
+
+  /** Grid of blocked cells (register and furniture). */
+  blockedGrid(extra = null, ignoreId = null) {
+    const { width, depth } = this.s;
+    const g = new Uint8Array(width * depth);
+    const L = this.layout;
+    g[L.register.z * width + L.register.x] = 1;
+    const mark = (f) => {
+      for (const c of this.cellsOf(f.type, f.x, f.z, f.rot)) if (this.inBounds(c.x, c.z)) g[c.z * width + c.x] = 1;
+    };
+    for (const f of this.s.furniture) if (f.id !== ignoreId) mark(f);
+    if (extra) mark(extra);
+    return g;
+  }
+
+  /** Breadth-first search over walkable cells; returns the list of cells from start to the first goal. */
+  findPath(start, isGoal, grid = this.blockedGrid()) {
+    const { width, depth } = this.s;
+    const sx = clamp(Math.floor(start.x), 0, width - 1);
+    const sz = clamp(Math.floor(start.z), 0, depth - 1);
+    const prev = new Int32Array(width * depth).fill(-2);
+    const q = [sz * width + sx];
+    prev[q[0]] = -1;
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi];
+      const cx = cur % width;
+      const cz = (cur - cx) / width;
+      if (isGoal(cx, cz)) {
+        const path = [];
+        for (let c = cur; c !== -1; c = prev[c]) path.push({ x: c % width, z: Math.floor(c / width) });
+        return path.reverse();
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= width || nz >= depth) continue;
+        const n = nz * width + nx;
+        if (prev[n] !== -2 || grid[n]) continue;
+        prev[n] = cur;
+        q.push(n);
+      }
+    }
+    return null;
+  }
+
+  isAdjacentTo(f, x, z) {
+    return this.cellsOf(f.type, f.x, f.z, f.rot).some((c) => Math.abs(c.x - x) + Math.abs(c.z - z) === 1);
+  }
+
+  /** Can `type` be placed with its corner at (x, z)? Everything must stay reachable from the door. */
+  canPlace(type, x, z, rot, ignoreId = null) {
+    const cells = this.cellsOf(type, x, z, rot);
+    const grid = this.blockedGrid(null, ignoreId);
+    const { width } = this.s;
+    for (const c of cells) {
+      if (!this.inBounds(c.x, c.z) || this.isReserved(c.x, c.z) || grid[c.z * width + c.x]) return false;
+    }
+    const candidate = { type, x, z, rot, id: '__new' };
+    const full = this.blockedGrid(candidate, ignoreId);
+    // flood fill from the door
+    const reach = new Uint8Array(full.length);
+    const L = this.layout;
+    const stack = [L.door.z * width + L.door.x];
+    reach[stack[0]] = 1;
+    while (stack.length) {
+      const cur = stack.pop();
+      const cx = cur % width;
+      const cz = (cur - cx) / width;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (!this.inBounds(nx, nz)) continue;
+        const n = nz * width + nx;
+        if (reach[n] || full[n]) continue;
+        reach[n] = 1;
+        stack.push(n);
+      }
+    }
+    const reachable = (c) => reach[c.z * width + c.x] === 1;
+    if (!reachable(L.checkout) || !reachable(L.staffDoor)) return false;
+    const pieces = [...this.s.furniture.filter((f) => f.id !== ignoreId), candidate];
+    return pieces.every((f) => {
+      if (FURNITURE[f.type].slots === 0) return true; // plants need no access
+      return this.cellsOf(f.type, f.x, f.z, f.rot).some((c) =>
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+          const n = { x: c.x + dx, z: c.z + dz };
+          return this.inBounds(n.x, n.z) && reachable(n);
+        }),
+      );
+    });
+  }
+
+  // ---------- derived numbers ----------
+
+  bearsOnDisplay() {
+    let n = 0;
+    for (const f of this.s.furniture) for (const c of f.slots) if (c) n++;
+    return n;
+  }
+
+  appeal() {
+    let a = 0;
+    for (const f of this.s.furniture) a += FURNITURE[f.type].appeal;
+    return Math.min(MAX_APPEAL, a);
+  }
+
+  weeklyCosts() {
+    const s = this.s;
+    const rent = COSTS.rentBase + COSTS.rentPerExpansion * s.expansions;
+    let power = COSTS.electricityBase + COSTS.electricityPerTile * s.width * s.depth
+      + COSTS.electricityPerEmployee * s.employees.length;
+    for (const f of s.furniture) power += FURNITURE[f.type].power;
+    const wages = s.employees.reduce((sum, e) => sum + EMPLOYEES[e.role].wage, 0);
+    return { rent: round2(rent), electricity: round2(power), wages: round2(wages), total: round2(rent + power + wages) };
+  }
+
+  priceOf(f, color) {
+    return f.prices[color] ?? BEAR_COLORS[color].suggested;
+  }
+
+  // ---------- player actions ----------
+
+  bearBoxPrice(color, qty) {
+    const box = BEAR_BOXES.find((b) => b.qty === qty);
+    return round2(BEAR_COLORS[color].cost * qty * (1 - (box?.discount ?? 0)));
+  }
+
+  orderBears(color, qty) {
+    if (!BEAR_COLORS[color] || !BEAR_BOXES.some((b) => b.qty === qty)) return false;
+    return this.order({ kind: 'bear', key: color, qty }, this.bearBoxPrice(color, qty));
+  }
+
+  orderFurniture(type) {
+    if (!FURNITURE[type]) return false;
+    return this.order({ kind: 'furniture', key: type, qty: 1 }, FURNITURE[type].price);
+  }
+
+  order(item, price) {
+    if (!this.isOpen) {
+      this.notify('toast.closed', {}, 'bad');
+      return false;
+    }
+    if (this.s.cash < price) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = round2(this.s.cash - price);
+    this.s.packages.push({ id: this.s.nextId++, item, arrivesAt: this.absMinute + DELIVERY_MINUTES });
+    this.log(item.kind === 'bear' ? 'ledger.orderBears' : 'ledger.orderFurniture', -price, { key: item.key, qty: item.qty });
+    this.notify('toast.ordered', { minutes: DELIVERY_MINUTES });
+    this.changed();
+    return true;
+  }
+
+  arrivedPackages() {
+    return this.s.packages.filter((p) => p.arrivesAt <= this.absMinute);
+  }
+
+  unpack(id) {
+    const p = this.s.packages.find((x) => x.id === id && x.arrivesAt <= this.absMinute);
+    if (!p) return false;
+    this.s.packages = this.s.packages.filter((x) => x !== p);
+    const inv = p.item.kind === 'bear' ? this.s.inventory.bears : this.s.inventory.furniture;
+    inv[p.item.key] = (inv[p.item.key] ?? 0) + p.item.qty;
+    this.changed();
+    return true;
+  }
+
+  unpackAll() {
+    for (const p of this.arrivedPackages()) this.unpack(p.id);
+  }
+
+  place(type, x, z, rot) {
+    if (!this.isOpen || (this.s.inventory.furniture[type] ?? 0) < 1 || !this.canPlace(type, x, z, rot)) return null;
+    this.s.inventory.furniture[type]--;
+    const f = {
+      id: this.s.nextId++, type, x, z, rot,
+      slots: new Array(FURNITURE[type].slots).fill(null), prices: {}, restock: null, rev: 0,
+    };
+    this.s.furniture.push(f);
+    this.rerouteAll();
+    this.changed();
+    return f;
+  }
+
+  /** Move placed furniture; bears, prices and restock settings come along. */
+  moveFurniture(id, x, z, rot) {
+    const f = this.findFurniture(id);
+    if (!f || !this.isOpen || !this.canPlace(f.type, x, z, rot, id)) return false;
+    Object.assign(f, { x, z, rot });
+    f.rev++;
+    this.rerouteAll();
+    this.changed();
+    return true;
+  }
+
+  /** Take furniture back into the stockroom; any bears on it go back too. */
+  pickUp(id) {
+    const f = this.findFurniture(id);
+    if (!f) return false;
+    // customers holding a bear from it keep it; customers walking to it look elsewhere
+    for (const c of f.slots) if (c) this.s.inventory.bears[c]++;
+    this.s.furniture = this.s.furniture.filter((x) => x !== f);
+    this.s.inventory.furniture[f.type]++;
+    for (const c of this.rt.customers) if (c.target === id && c.state !== 'queue') this.leave(c);
+    this.rerouteAll();
+    this.changed();
+    return true;
+  }
+
+  findFurniture(id) {
+    return this.s.furniture.find((f) => f.id === id);
+  }
+
+  addBear(id, slot, color) {
+    const f = this.findFurniture(id);
+    if (!f || f.slots[slot] !== null || slot < 0 || slot >= f.slots.length || !(this.s.inventory.bears[color] > 0)) return false;
+    this.s.inventory.bears[color]--;
+    f.slots[slot] = color;
+    f.lastColor = color;
+    f.rev++;
+    this.changed();
+    return true;
+  }
+
+  removeBear(id, slot) {
+    const f = this.findFurniture(id);
+    const color = f?.slots[slot];
+    if (!color) return false;
+    f.slots[slot] = null;
+    this.s.inventory.bears[color]++;
+    f.rev++;
+    this.changed();
+    return true;
+  }
+
+  /** Put `color` in every empty slot, as far as stock allows. Returns how many were placed. */
+  fillShelf(id, color) {
+    const f = this.findFurniture(id);
+    if (!f) return 0;
+    let n = 0;
+    for (let i = 0; i < f.slots.length; i++) {
+      if (f.slots[i] === null && this.s.inventory.bears[color] > 0) {
+        f.slots[i] = color;
+        this.s.inventory.bears[color]--;
+        n++;
+      }
+    }
+    if (n) {
+      f.lastColor = color;
+      f.rev++;
+      this.changed();
+    }
+    return n;
+  }
+
+  clearShelf(id) {
+    const f = this.findFurniture(id);
+    if (!f) return;
+    for (let i = 0; i < f.slots.length; i++) if (f.slots[i]) this.removeBear(id, i);
+  }
+
+  setPrice(id, color, price) {
+    const f = this.findFurniture(id);
+    const p = round2(Number(price));
+    if (!f || !BEAR_COLORS[color] || !Number.isFinite(p) || p < 0 || p > 9999) return false;
+    f.prices[color] = p;
+    f.rev++;
+    this.changed();
+    return true;
+  }
+
+  setRestock(id, color) {
+    const f = this.findFurniture(id);
+    if (!f) return;
+    f.restock = color && BEAR_COLORS[color] ? color : null;
+    this.changed();
+  }
+
+  hire(role) {
+    const def = EMPLOYEES[role];
+    if (!def || !this.isOpen) return false;
+    if (this.s.employees.filter((e) => e.role === role).length >= def.max) return false;
+    if (this.s.cash < def.hireFee) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    const used = new Set(this.s.employees.map((e) => e.name));
+    const free = EMPLOYEE_NAMES.filter((n) => !used.has(n));
+    const name = free[Math.floor(this.random() * free.length)] ?? 'Sam';
+    this.s.cash = round2(this.s.cash - def.hireFee);
+    this.s.employees.push({ id: this.s.nextId++, role, name, hiredDay: this.s.day });
+    this.log('ledger.hireFee', -def.hireFee, { name });
+    this.notify('toast.hired', { name });
+    this.syncStaff();
+    this.changed();
+    return true;
+  }
+
+  fire(id) {
+    const e = this.s.employees.find((x) => x.id === id);
+    if (!e) return false;
+    this.s.employees = this.s.employees.filter((x) => x !== e);
+    this.syncStaff();
+    this.changed();
+    return true;
+  }
+
+  nextExpansionCost() {
+    return EXPANSIONS[this.s.expansions] ?? null;
+  }
+
+  expand() {
+    const cost = this.nextExpansionCost();
+    if (cost === null || !this.isOpen) return false;
+    if (this.s.cash < cost) {
+      this.notify('toast.noCash', {}, 'bad');
+      return false;
+    }
+    this.s.cash = round2(this.s.cash - cost);
+    this.s.width += EXPANSION_WIDTH;
+    this.s.expansions++;
+    this.log('ledger.expansion', -cost);
+    this.notify('toast.expanded');
+    this.changed();
+    return true;
+  }
+
+  /** Cheat: add (or with a negative amount, remove) cash. Available as addMoney(n) in the browser console. */
+  addMoney(amount) {
+    const n = round2(Number(amount));
+    if (!Number.isFinite(n) || n === 0) return false;
+    this.s.cash = round2(this.s.cash + n);
+    this.log('ledger.cheat', n);
+    this.changed();
+    return true;
+  }
+
+  hasCashier() {
+    return this.s.employees.some((e) => e.role === 'cashier');
+  }
+
+  /** Is someone waiting at the front of the queue to be helped? */
+  customerWaiting() {
+    const c = this.rt.queue[0];
+    return !!c && c.state === 'queue' && c.arrived;
+  }
+
+  /** The player serves the customer at the register. */
+  serveCustomer() {
+    const c = this.rt.queue[0];
+    if (!c || c.state !== 'queue' || !c.arrived) return false;
+    c.state = 'pay';
+    c.timer = 0.5;
+    return true;
+  }
+
+  // ---------- simulation ----------
+
+  /** Advance the game by `realSeconds` of wall clock time. */
+  tick(realSeconds) {
+    if (this.paused || !this.isOpen) return;
+    const dt = Math.min(realSeconds, 0.25) * GAME_MINUTES_PER_SECOND;
+    const before = this.arrivedPackages().length;
+    this.s.minute += dt;
+
+    this.spawnCustomers(dt);
+    for (const c of [...this.rt.customers]) this.updateCustomer(c, dt);
+    this.updateStaff(dt);
+
+    if (this.arrivedPackages().length > before) this.notify('toast.delivered');
+    if (this.s.minute >= DAY_END) this.endDay();
+
+    this.emitTimer += realSeconds;
+    if (this.emitTimer > 0.12) {
+      this.emitTimer = 0;
+      this.emit();
+    }
+  }
+
+  spawnCustomers(dt) {
+    if (this.s.minute >= LAST_ENTRY) return;
+    const hour = Math.floor(this.s.minute / 60) - 8;
+    const curve = HOUR_CURVE[clamp(hour, 0, HOUR_CURVE.length - 1)];
+    const shown = this.bearsOnDisplay();
+    const display = shown === 0 ? 0.25 : Math.min(1.3, 0.5 + shown / 30);
+    const repMul = 0.5 + this.s.reputation / 100;
+    const size = 1 + 0.08 * this.s.expansions;
+    const perHour = PEAK_CUSTOMERS_PER_HOUR * curve * display * repMul * size * (1 + this.appeal());
+    if (this.random() < (perHour / 60) * dt) this.spawnCustomer();
+  }
+
+  pickWantedColor() {
+    if (this.random() < 0.15) return null; // happy with any Wolly
+    let r = this.random();
+    for (const k of BEAR_KEYS) {
+      r -= BEAR_COLORS[k].demand;
+      if (r <= 0) return k;
+    }
+    return 'white';
+  }
+
+  spawnCustomer() {
+    const L = this.layout;
+    const fromLeft = this.random() < 0.5;
+    const shirts = ['#e07a5f', '#3d405b', '#81b29a', '#f2cc8f', '#6d597a', '#457b9d', '#e63946', '#2a9d8f'];
+    const c = {
+      id: this.rt.nextCid++,
+      x: fromLeft ? -4 : this.s.width + 4,
+      z: this.s.depth + 1.8,
+      heading: 0,
+      path: [],
+      state: 'enter',
+      want: this.pickWantedColor(),
+      budget: 0.85 + this.random() * 0.6,
+      flexible: this.random() < 0.5,
+      target: null,
+      carrying: null,
+      price: 0,
+      timer: 0,
+      patience: QUEUE_PATIENCE,
+      arrived: false,
+      shirt: shirts[Math.floor(this.random() * shirts.length)],
+      skin: ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'][Math.floor(this.random() * 5)],
+    };
+    this.s.dayStats.customers++;
+    this.s.weekStats.customers++;
+    const shelf = this.chooseShelf(c);
+    c.target = shelf?.id ?? null;
+    const inside = shelf ? this.pathToFurniture(L.door, shelf) : this.pathToRandomSpot(L.door);
+    if (!inside) return;
+    c.path = [{ x: L.outsideDoor.x, z: this.s.depth + 1.8 }, L.outsideDoor, ...inside.map(center)];
+    this.rt.customers.push(c);
+  }
+
+  /** The shelf a customer heads to: one with their color, or (if flexible) any with bears. */
+  chooseShelf(c) {
+    const stocked = this.s.furniture.filter((f) => f.slots.some(Boolean));
+    let options = c.want ? stocked.filter((f) => f.slots.includes(c.want)) : stocked;
+    if (!options.length && c.flexible) options = stocked;
+    if (!options.length) return null;
+    return options[Math.floor(this.random() * options.length)];
+  }
+
+  pathToFurniture(from, f) {
+    return this.findPath(from, (x, z) => this.isAdjacentTo(f, x, z));
+  }
+
+  pathToRandomSpot(from) {
+    const tx = Math.floor(this.random() * this.s.width);
+    const tz = Math.floor(this.random() * this.s.depth);
+    return this.findPath(from, (x, z) => Math.abs(x - tx) + Math.abs(z - tz) <= 1) ?? [from];
+  }
+
+  queueSpot(i) {
+    const L = this.layout;
+    return { x: L.checkout.x + 0.5, z: L.checkout.z + 0.5 - Math.min(i, 4) * 0.8 };
+  }
+
+  move(c, dt) {
+    let step = WALK_SPEED * dt;
+    while (step > 0 && c.path.length) {
+      const t = c.path[0];
+      const dx = t.x - c.x;
+      const dz = t.z - c.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1e-4) c.heading = Math.atan2(dx, dz);
+      if (dist <= step) {
+        c.x = t.x;
+        c.z = t.z;
+        c.path.shift();
+        step -= dist;
+      } else {
+        c.x += (dx / dist) * step;
+        c.z += (dz / dist) * step;
+        step = 0;
+      }
+    }
+    return c.path.length === 0;
+  }
+
+  faceFurniture(c, f) {
+    const { w, d } = footprint(f.type, f.rot);
+    c.heading = Math.atan2(f.x + w / 2 - c.x, f.z + d / 2 - c.z);
+  }
+
+  updateCustomer(c, dt) {
+    switch (c.state) {
+      case 'enter':
+        if (this.move(c, dt)) {
+          const f = this.findFurniture(c.target);
+          if (!f) {
+            this.lose(c, 'noStock');
+            return;
+          }
+          this.faceFurniture(c, f);
+          c.state = 'browse';
+          c.timer = 2 + this.random() * 5;
+        }
+        break;
+      case 'browse':
+        c.timer -= dt;
+        if (c.timer <= 0) this.decide(c);
+        break;
+      case 'queue': {
+        const idx = this.rt.queue.indexOf(c);
+        if (!c.path.length) {
+          const spot = this.queueSpot(idx);
+          if (Math.hypot(spot.x - c.x, spot.z - c.z) > 0.05) c.path = [spot];
+        }
+        c.arrived = this.move(c, dt) && idx === 0;
+        if (c.arrived) c.heading = -Math.PI / 2; // face the register
+        c.patience -= dt;
+        if (c.patience <= 0) {
+          this.s.inventory.bears[c.carrying]++;
+          c.carrying = null;
+          this.s.reputation = clamp(this.s.reputation - 1, 0, 100);
+          this.notify('toast.walkedOut', {}, 'bad');
+          this.lose(c, 'walkedOut');
+        } else if (c.arrived && this.hasCashier()) {
+          c.state = 'pay';
+          c.timer = 1.5;
+        }
+        break;
+      }
+      case 'pay':
+        c.timer -= dt;
+        if (c.timer <= 0) this.completeSale(c);
+        break;
+      case 'leave':
+        if (this.move(c, dt)) this.rt.customers = this.rt.customers.filter((x) => x !== c);
+        break;
+      default:
+        break;
+    }
+  }
+
+  decide(c) {
+    const f = this.findFurniture(c.target);
+    const present = f ? f.slots.filter(Boolean) : [];
+    let color = null;
+    if (c.want && present.includes(c.want)) color = c.want;
+    else if ((!c.want || c.flexible) && present.length) {
+      // pick the best deal on this shelf
+      color = [...new Set(present)].sort((a, b) =>
+        this.priceOf(f, a) / BEAR_COLORS[a].suggested - this.priceOf(f, b) / BEAR_COLORS[b].suggested)[0];
+    }
+    if (!color) {
+      this.s.reputation = clamp(this.s.reputation - 0.15, 0, 100);
+      this.lose(c, 'noStock');
+      return;
+    }
+    const price = this.priceOf(f, color);
+    const repMul = 0.9 + this.s.reputation / 500;
+    const loves = color === c.want ? 1.08 : 1;
+    const maxPay = BEAR_COLORS[color].suggested * c.budget * repMul * loves * (1 + this.appeal());
+    if (price > maxPay) {
+      this.s.reputation = clamp(this.s.reputation - 0.15, 0, 100);
+      this.lose(c, 'tooExpensive');
+      return;
+    }
+    f.slots[f.slots.indexOf(color)] = null;
+    f.rev++;
+    c.carrying = color;
+    c.price = price;
+    c.state = 'queue';
+    c.patience = QUEUE_PATIENCE;
+    this.rt.queue.push(c);
+    this.routeToQueue(c);
+    this.dirty = true;
+  }
+
+  /** Walk over the grid to the queue lane, then to this customer's place in the queue. */
+  routeToQueue(c) {
+    const idx = this.rt.queue.indexOf(c);
+    const spot = this.queueSpot(idx);
+    const lane = this.layout.queueLane;
+    const laneCell = lane[Math.min(idx, lane.length - 1)];
+    const path = this.findPath({ x: c.x, z: c.z }, (x, z) => x === laneCell.x && z === laneCell.z) ?? [];
+    c.path = [...path.map(center), spot];
+  }
+
+  completeSale(c) {
+    const s = this.s;
+    s.cash = round2(s.cash + c.price);
+    const cost = BEAR_COLORS[c.carrying].cost;
+    for (const st of [s.dayStats, s.weekStats]) {
+      st.revenue = round2(st.revenue + c.price);
+      st.cogs = round2(st.cogs + cost);
+      st.sales++;
+    }
+    const fair = c.price <= BEAR_COLORS[c.carrying].suggested;
+    s.reputation = clamp(s.reputation + (fair ? 0.2 : 0.05), 0, 100);
+    this.rt.queue = this.rt.queue.filter((x) => x !== c);
+    this.leave(c);
+    this.dirty = true;
+  }
+
+  lose(c, reason) {
+    this.s.dayStats[reason]++;
+    this.s.weekStats[reason]++;
+    this.leave(c);
+  }
+
+  leave(c) {
+    const L = this.layout;
+    this.rt.queue = this.rt.queue.filter((x) => x !== c);
+    c.state = 'leave';
+    const inside = c.z < this.s.depth
+      ? this.findPath({ x: c.x, z: c.z }, (x, z) => x === L.door.x && z === L.door.z) ?? [L.door]
+      : [];
+    const exitX = this.random() < 0.5 ? -4 : this.s.width + 4;
+    c.path = [...inside.map(center), L.outsideDoor, { x: L.outsideDoor.x, z: this.s.depth + 1.8 }, { x: exitX, z: this.s.depth + 1.8 }];
+  }
+
+  /** After furniture changes, customers walking somewhere inside get a fresh route. */
+  rerouteAll() {
+    for (const c of [...this.rt.customers]) {
+      if (c.z >= this.s.depth || !c.path.length) continue; // outside, or standing still
+      if (c.state === 'enter') {
+        const f = this.findFurniture(c.target);
+        const p = f && this.pathToFurniture({ x: c.x, z: c.z }, f);
+        if (p) c.path = p.map(center);
+        else this.leave(c);
+      } else if (c.state === 'queue') {
+        this.routeToQueue(c);
+      } else if (c.state === 'leave') {
+        this.leave(c);
+      }
+    }
+    for (const st of this.rt.staff) {
+      st.path = [];
+      st.task = null;
+    }
+  }
+
+  // ---------- staff ----------
+
+  syncStaff() {
+    const L = this.layout;
+    const old = new Map(this.rt.staff.map((x) => [x.id, x]));
+    this.rt.staff = this.s.employees.map((e) => {
+      if (old.has(e.id)) return old.get(e.id);
+      if (e.role === 'cashier') {
+        return { id: e.id, role: e.role, name: e.name, x: L.register.x + 0.3, z: L.register.z + 0.5, heading: Math.PI / 2, path: [] };
+      }
+      return { id: e.id, role: e.role, name: e.name, x: L.homeSpot.x, z: L.homeSpot.z, heading: 0, path: [], task: null, timer: 0 };
+    });
+  }
+
+  updateStaff(dt) {
+    const L = this.layout;
+    for (const st of this.rt.staff) {
+      if (st.role === 'cashier') {
+        st.x = L.register.x + 0.3;
+        st.z = L.register.z + 0.5;
+        st.heading = Math.PI / 2;
+        continue;
+      }
+      if (st.task?.phase === 'work') {
+        st.timer -= dt;
+        if (st.timer <= 0) this.finishStaffTask(st);
+        continue;
+      }
+      if (st.path.length) {
+        if (this.move(st, dt) && st.task) {
+          st.task.phase = 'work';
+          st.timer = st.task.kind === 'unpack' ? 3 : 2;
+        }
+        continue;
+      }
+      if (st.task?.kind === 'home') {
+        st.task = null;
+        continue;
+      }
+      if (!st.task) this.assignStaffTask(st);
+    }
+  }
+
+  /** Where a stocker's grid route starts, plus the steps to get onto the shop floor first. */
+  staffEntry(st) {
+    const L = this.layout;
+    if (st.z < 0) return { start: L.staffDoor, prefix: [{ x: L.staffDoor.x + 0.5, z: 0.2 }] };
+    if (st.z >= this.s.depth) return { start: L.door, prefix: [L.outsideDoor] };
+    return { start: { x: st.x, z: st.z }, prefix: [] };
+  }
+
+  /** Stockers carry arrived packages inside and refill shelves with their restock color. */
+  assignStaffTask(st) {
+    const L = this.layout;
+    const busy = new Set(this.rt.staff.filter((o) => o !== st && o.task).map((o) => o.task.target));
+    const { start, prefix } = this.staffEntry(st);
+    const pkg = this.arrivedPackages().find((p) => !busy.has(`p${p.id}`));
+    if (pkg) {
+      if (st.z >= this.s.depth) {
+        st.task = { kind: 'unpack', target: `p${pkg.id}`, id: pkg.id };
+        st.path = [L.deliverySpot];
+        return;
+      }
+      const toDoor = this.findPath(start, (x, z) => x === L.door.x && z === L.door.z) ?? [];
+      st.task = { kind: 'unpack', target: `p${pkg.id}`, id: pkg.id };
+      st.path = [...prefix, ...toDoor.map(center), L.outsideDoor, L.deliverySpot];
+      return;
+    }
+    const inv = this.s.inventory.bears;
+    const f = this.s.furniture.find((x) => {
+      const color = x.restock ?? x.lastColor;
+      return color && inv[color] > 0 && x.slots.includes(null) && !busy.has(`f${x.id}`);
+    });
+    if (f) {
+      const path = this.pathToFurniture(start, f);
+      if (path) {
+        st.task = { kind: 'restock', target: `f${f.id}`, id: f.id };
+        st.path = [...prefix, ...path.map(center)];
+        return;
+      }
+    }
+    // nothing to do: wait at home
+    if (st.z >= 0) {
+      const back = this.findPath(start, (x, z) => x === L.staffDoor.x && z === L.staffDoor.z) ?? [];
+      st.task = { kind: 'home', target: 'home' };
+      st.path = [...prefix, ...back.map(center), { x: L.staffDoor.x + 0.5, z: -0.3 }, L.homeSpot];
+    }
+  }
+
+  finishStaffTask(st) {
+    const task = st.task;
+    st.task = null;
+    if (task.kind === 'unpack') {
+      this.unpack(task.id);
+    } else if (task.kind === 'restock') {
+      const f = this.findFurniture(task.id);
+      if (f) this.fillShelf(f.id, f.restock ?? f.lastColor);
+    }
+  }
+
+  // ---------- day and week ----------
+
+  endDay() {
+    const s = this.s;
+    s.minute = DAY_END;
+    // shops close: whoever is still inside puts their bear back and goes home
+    for (const c of this.rt.customers) if (c.carrying) s.inventory.bears[c.carrying]++;
+    this.rt.customers = [];
+    this.rt.queue = [];
+    this.syncStaff();
+    for (const st of this.rt.staff) {
+      if (st.role === 'stocker') Object.assign(st, { x: this.layout.homeSpot.x, z: this.layout.homeSpot.z, path: [], task: null });
+    }
+
+    const day = { ...s.dayStats };
+    const summary = { day: s.day, stats: day, profit: round2(day.revenue - day.cogs), week: null };
+    if (s.day % DAYS_PER_WEEK === 0) {
+      const costs = this.weeklyCosts();
+      s.cash = round2(s.cash - costs.total);
+      this.log('ledger.rent', -costs.rent);
+      this.log('ledger.electricity', -costs.electricity);
+      if (costs.wages) this.log('ledger.wages', -costs.wages);
+      const w = s.weekStats;
+      const week = {
+        week: s.day / DAYS_PER_WEEK,
+        stats: { ...w },
+        costs,
+        profit: round2(w.revenue - w.cogs - costs.total),
+      };
+      summary.week = week;
+      s.reports.unshift(week);
+      if (s.reports.length > 26) s.reports.length = 26;
+      s.weekStats = emptyStats();
+      if (s.cash < BANKRUPT_LIMIT) s.gameOver = true;
+    }
+    s.summary = summary;
+    this.changed();
+  }
+
+  /** The night passes instantly; it is morning again. */
+  startNextDay() {
+    if (!this.s.summary || this.s.gameOver) return;
+    this.s.summary = null;
+    this.s.day++;
+    this.s.minute = DAY_START;
+    this.s.dayStats = emptyStats();
+    this.changed();
+  }
+}
+
+function center(c) {
+  return { x: c.x + 0.5, z: c.z + 0.5 };
+}

@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { api, ApiError } from '../api.js';
+import { useI18n } from '../i18n.jsx';
+import { Game } from './engine.js';
+import Scene from './Scene.jsx';
+import TopBar from '../ui/TopBar.jsx';
+import StockBar from '../ui/StockBar.jsx';
+import Banners from '../ui/Banners.jsx';
+import Toasts from '../ui/Toasts.jsx';
+import ComputerPanel from '../ui/ComputerPanel.jsx';
+import ShelfPanel from '../ui/ShelfPanel.jsx';
+import { DaySummary, GameOver, Help } from '../ui/Dialogs.jsx';
+
+const AUTOSAVE_MS = 15_000;
+const HELP_SEEN = 'wolly.helpSeen';
+
+/** Loads the save, then hands a Game to GameView. A new game gets a fresh Game (and a fresh view). */
+export default function GameScreen({ user, onLogout }) {
+  const { t } = useI18n();
+  const [game, setGameState] = useState(null);
+  const generation = useRef(0); // a new Game gets a new GameView
+  const setGame = (g) => {
+    generation.current++;
+    setGameState(g);
+  };
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    api.loadGame().then(
+      (saved) => live && setGame(new Game(saved)),
+      (e) => {
+        if (!live) return;
+        if (e instanceof ApiError && e.code === 'NOT_LOGGED_IN') onLogout();
+        else setError(e instanceof ApiError ? e.code : 'UNKNOWN');
+      },
+    );
+    return () => { live = false; };
+  }, [onLogout]);
+
+  const newGame = useCallback(async () => {
+    try {
+      await api.deleteGame();
+    } catch {
+      // the fresh game is saved over the old one at the next autosave anyway
+    }
+    const g = new Game(null);
+    g.dirty = true;
+    setGame(g);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (error) {
+    return (
+      <div className="center-screen">
+        <div className="card error-box">{t(`err.${error}`) === `err.${error}` ? t('err.UNKNOWN') : t(`err.${error}`)}</div>
+      </div>
+    );
+  }
+  if (!game) return <div className="center-screen"><div className="loading">🧸 {t('loading')}</div></div>;
+  return <GameView key={generation.current} game={game} user={user} onLogout={onLogout} onNewGame={newGame} />;
+}
+
+function GameView({ game, user, onLogout, onNewGame }) {
+  const { t } = useI18n();
+  const version = useSyncExternalStore(game.subscribe, game.getVersion);
+  const [saveState, setSaveState] = useState('saved');
+  const [panel, setPanel] = useState(null); // null | {kind: 'computer'} | {kind: 'shelf', id} | {kind: 'help'}
+  const [placing, setPlacing] = useState(null); // null | {type, rot, moveId?}
+  const saving = useRef(Promise.resolve());
+
+  // ---------- saving ----------
+
+  const save = useCallback(() => {
+    saving.current = saving.current.then(async () => {
+      if (!game.dirty) return;
+      game.dirty = false;
+      setSaveState('saving');
+      try {
+        await api.saveGame(game.serialize());
+        setSaveState(game.dirty ? 'saving' : 'saved');
+      } catch (e) {
+        game.dirty = true;
+        setSaveState('failed');
+        if (e instanceof ApiError && e.code === 'NOT_LOGGED_IN') onLogout();
+      }
+    });
+    return saving.current;
+  }, [game, onLogout]);
+
+  useEffect(() => {
+    const id = setInterval(() => game.dirty && save(), AUTOSAVE_MS);
+    return () => clearInterval(id);
+  }, [game, save]);
+
+  // save as soon as the day is over
+  const dayOver = !!game.s.summary;
+  useEffect(() => {
+    if (dayOver) save();
+  }, [dayOver, save]);
+
+  // last chance when the tab closes
+  useEffect(() => {
+    const onHide = () => {
+      if (game.dirty) api.saveGame(game.serialize(), true).then(() => { game.dirty = false; }, () => {});
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [game]);
+
+  // ---------- cheat, help, keys ----------
+
+  useEffect(() => {
+    window.addMoney = (n) => game.addMoney(n);
+    if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
+    return () => {
+      delete window.addMoney;
+      delete window.wolly;
+    };
+  }, [game]);
+
+  useEffect(() => {
+    if (!localStorage.getItem(HELP_SEEN)) setPanel({ kind: 'help' });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target.closest?.('input, select, textarea')) return;
+      if (e.key === 'Escape' && placing) {
+        setPlacing(null);
+      } else if ((e.key === 'r' || e.key === 'R') && placing) {
+        setPlacing({ ...placing, rot: (placing.rot + 1) % 4 });
+      } else if (e.key === 'p' || e.key === 'P') {
+        game.paused = !game.paused;
+        game.emit();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [game, placing]);
+
+  // ---------- actions ----------
+
+  const closePanel = useCallback(() => {
+    setPanel((p) => {
+      if (p?.kind === 'help') localStorage.setItem(HELP_SEEN, '1');
+      return null;
+    });
+  }, []);
+
+  const openFurniture = useCallback((id) => setPanel({ kind: 'shelf', id }), []);
+  const openComputer = useCallback(() => setPanel({ kind: 'computer' }), []);
+
+  const startPlacing = (type) => {
+    setPanel(null);
+    setPlacing(placing?.type === type && !placing.moveId ? null : { type, rot: 0 });
+  };
+
+  const startMove = (f) => {
+    setPanel(null);
+    setPlacing({ type: f.type, rot: f.rot, moveId: f.id });
+  };
+
+  const placeAt = useCallback(({ x, z }) => {
+    if (!placing) return;
+    const ok = placing.moveId
+      ? game.moveFurniture(placing.moveId, x, z, placing.rot)
+      : game.place(placing.type, x, z, placing.rot);
+    if (!ok) {
+      game.notify('toast.cantPlace', {}, 'bad');
+      game.emit();
+      return;
+    }
+    // keep placing while more of the same are in the stockroom
+    if (placing.moveId || game.s.inventory.furniture[placing.type] < 1) setPlacing(null);
+  }, [game, placing]);
+
+  const nextDay = () => {
+    game.startNextDay();
+    save();
+  };
+
+  const logout = async () => {
+    await save();
+    onLogout();
+  };
+
+  const s = game.s;
+  return (
+    <div className={`game ${placing ? 'is-placing' : ''}`}>
+      <TopBar game={game} user={user} saveState={saveState}
+        onHelp={() => setPanel({ kind: 'help' })} onNewGame={onNewGame} onLogout={logout} />
+      <main className="stage">
+        <Scene game={game} version={version} t={t} placing={placing}
+          onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} />
+        <Banners game={game} placing={placing} onCancelPlacing={() => setPlacing(null)} />
+        <Toasts game={game} version={version} />
+      </main>
+      <StockBar game={game} placing={placing} onPlace={startPlacing} />
+
+      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} />}
+      {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}
+      {panel?.kind === 'help' && <Help onClose={closePanel} />}
+      {s.summary && !s.gameOver && <DaySummary summary={s.summary} onNext={nextDay} />}
+      {s.gameOver && <GameOver cash={s.cash} onRestart={onNewGame} />}
+    </div>
+  );
+}

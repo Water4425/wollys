@@ -1,0 +1,81 @@
+package nl.wolly.auth;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import java.util.Map;
+import nl.wolly.auth.AuthDtos.LoginRequest;
+import nl.wolly.auth.AuthDtos.PolicyView;
+import nl.wolly.auth.AuthDtos.RegisterRequest;
+import nl.wolly.auth.AuthDtos.TotpCodeRequest;
+import nl.wolly.auth.AuthDtos.TotpDisableRequest;
+import nl.wolly.auth.AuthDtos.TotpSetupView;
+import nl.wolly.auth.AuthDtos.UserView;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+    private final AuthService auth;
+    private final WollyProperties props;
+
+    public AuthController(AuthService auth, WollyProperties props) {
+        this.auth = auth;
+        this.props = props;
+    }
+
+    @GetMapping("/policy")
+    public PolicyView policy() {
+        return new PolicyView(PasswordPolicy.MIN_LENGTH, PasswordPolicy.MAX_BYTES, true, true, true, props.totpEnabled());
+    }
+
+    @PostMapping("/register")
+    public UserView register(@RequestBody RegisterRequest req, HttpServletRequest http) {
+        User user = auth.register(req.username(), req.password());
+        startSession(http, user);
+        return UserView.of(user);
+    }
+
+    @PostMapping("/login")
+    public UserView login(@RequestBody LoginRequest req, HttpServletRequest http) {
+        User user = auth.login(req.username(), req.password(), req.totpCode(), http.getRemoteAddr());
+        startSession(http, user);
+        return UserView.of(user);
+    }
+
+    @PostMapping("/logout")
+    public Map<String, Boolean> logout(HttpServletRequest http) {
+        HttpSession session = http.getSession(false);
+        if (session != null) session.invalidate();
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/me")
+    public UserView me(HttpServletRequest http) {
+        return UserView.of(auth.get(AuthInterceptor.requireUserId(http)));
+    }
+
+    @PostMapping("/totp/setup")
+    public TotpSetupView totpSetup(HttpServletRequest http) {
+        return auth.startTotpSetup(AuthInterceptor.requireUserId(http));
+    }
+
+    @PostMapping("/totp/enable")
+    public UserView totpEnable(@RequestBody TotpCodeRequest req, HttpServletRequest http) {
+        return UserView.of(auth.confirmTotp(AuthInterceptor.requireUserId(http), req.code()));
+    }
+
+    @PostMapping("/totp/disable")
+    public UserView totpDisable(@RequestBody TotpDisableRequest req, HttpServletRequest http) {
+        return UserView.of(auth.disableTotp(AuthInterceptor.requireUserId(http), req.password(), req.code()));
+    }
+
+    private static void startSession(HttpServletRequest http, User user) {
+        HttpSession existing = http.getSession(false);
+        if (existing != null) existing.invalidate(); // new id after login: no session fixation
+        http.getSession(true).setAttribute(AuthInterceptor.SESSION_USER_ID, user.getId());
+    }
+}
