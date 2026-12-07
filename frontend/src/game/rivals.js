@@ -375,9 +375,9 @@ export const rivalMethods = {
     const to = this.rivalCenter(r);
     for (let i = 0; i < HIMARS.rockets; i++) {
       this.rt.missiles.push({
-        id: `m${this.rt.nextCid++}`, rivalId, main: i === 0, t: -i * 0.18,
-        from: { x: LAUNCHER_POS.x + (i - 1) * 0.15, z: LAUNCHER_POS.z - 0.6 },
-        to: { x: to.x + (i - 1) * 0.9, z: to.z + ((i * 7) % 3 - 1) * 0.8 },
+        id: `m${this.rt.nextCid++}`, rivalId, main: i === 0, t: -i * 0.15,
+        from: { x: LAUNCHER_POS.x + (i - (HIMARS.rockets - 1) / 2) * 0.12, z: LAUNCHER_POS.z - 0.6 },
+        to: { x: to.x + (i - (HIMARS.rockets - 1) / 2) * 0.7, z: to.z + ((i * 7) % 3 - 1) * 0.8 },
       });
     }
     this.notify('toast.launched', { name: r.name });

@@ -16,7 +16,7 @@ Beyond buying and selling there is more to manage:
   up to five bears instead of one.
 - **Rival stores**: from day 5 computer players may build their own bear store on land you do not
   own (their owner walks in and builds it), take some of your customers and buy more land. A
-  HIMARS rocket launcher (€25,000, €10,000 per salvo of three rockets) wipes a rival store off the
+  HIMARS rocket launcher (€25,000, €10,000 per salvo of five rockets) wipes a rival store off the
   lot, at a cost in reputation.
 - **Weather**: on rainy days it really rains.
 - **Cars and parking**: traffic drives along the street. Build parking spaces along the curb (in the

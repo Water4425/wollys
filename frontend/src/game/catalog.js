@@ -139,7 +139,7 @@ export const RIVALS = {
 
 /** The missile launcher: bought once, then each launch costs `launchCost`. Times are game minutes. */
 export const HIMARS = {
-  launcherPrice: 25000, launchCost: 10000, rockets: 3, flightMinutes: 5, blastMinutes: 5, reputation: 4,
+  launcherPrice: 25000, launchCost: 10000, rockets: 5, flightMinutes: 5, blastMinutes: 5, reputation: 4,
 };
 
 /**
