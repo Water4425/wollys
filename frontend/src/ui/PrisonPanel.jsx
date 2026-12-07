@@ -10,6 +10,7 @@ export default function PrisonPanel({ game, onClose }) {
   const cash = game.s.cash;
   const open = game.isOpen;
   const busy = game.rocketBusy();
+  const guard = game.freeGuard();
   return (
     <Modal title={`🔒 ${t('prison.title')}`} onClose={onClose} className="computer prison"
       footer={<span className="muted small-text">{t('prison.food', { price: money(PRISON.foodPerDay) })} · 💶 {money(cash)}</span>}>
@@ -62,8 +63,9 @@ export default function PrisonPanel({ game, onClose }) {
                 <>
                   <button className="btn small" onClick={() => game.release(i)}>🔓 {t('prison.release')}</button>
                   {game.s.spacePad && (
-                    <button className="btn small danger" disabled={busy || cash < SPACE.launchCost || !open} onClick={() => game.sendToSpace(i)}>
-                      🚀 {busy ? t('prison.rocketBusy') : t('prison.space', { price: money(SPACE.launchCost) })}
+                    <button className="btn small danger" disabled={busy || !guard || cash < SPACE.launchCost || !open}
+                      onClick={() => game.sendToSpace(i)} title={t('prison.spaceTip')}>
+                      🚀 {busy ? t('prison.rocketBusy') : !guard ? t('prison.needGuard') : t('prison.space', { price: money(SPACE.launchCost) })}
                     </button>
                   )}
                 </>

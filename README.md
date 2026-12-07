@@ -40,7 +40,7 @@ Beyond buying and selling there is more to manage:
   there; they stay until you release them. Cheap cells are easy to break out of (through the door
   or the window, which then needs repairing); upgrades bring better beds and security. A guard may
   catch an escapee and put them back in a whole cell. With a launch pad, a prisoner can be sent to
-  space for €20,000, never to be seen again, which makes other shoplifters think twice.
+  space for €20,000 (a free guard walks them to the rocket), never to be seen again, which makes other shoplifters think twice.
 - **Bank loans** with weekly interest, and **goals** that pay cash rewards.
 
 The game is in English, Dutch and Russian (picker in the top bar).

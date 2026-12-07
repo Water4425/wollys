@@ -173,6 +173,10 @@ export const prisonMethods = {
   /** Guards on an escort: fetch the thief, walk them to their cell, walk back into the store. */
   updateEscort(st, dt) {
     const e = st.escort;
+    if (e.rocket) {
+      this.updateRocketEscort(st, dt);
+      return;
+    }
     const c = this.rt.customers.find((x) => x.id === e.cid);
     if (e.phase === 'back') {
       if (this.move(st, dt)) st.escort = null;
@@ -242,6 +246,7 @@ export const prisonMethods = {
         this.jail(c, guard);
       }
     }
+    for (const p of this.rt.prisonPeople.filter((x) => x.kind === 'toRocket')) this.launchRocket(p);
     const L = this.layout;
     for (const st of this.rt.staff) {
       if (st.escort) Object.assign(st, { escort: null, path: [], x: L.door.x + 0.5, z: L.door.z - 0.5 });
@@ -268,19 +273,91 @@ export const prisonMethods = {
     return this.rt.rockets.length > 0 || this.rt.prisonPeople.some((p) => p.kind === 'toRocket');
   },
 
-  /** The prisoner walks to the launch pad, gets in and is shot into space. */
+  /** A guard who is not walking someone somewhere already (the nearest to `to`, if given). */
+  freeGuard(to = null) {
+    const free = this.rt.staff.filter((st) => st.role === 'guard' && !st.escort);
+    if (!to) return free[0] ?? null;
+    let best = null;
+    for (const st of free) {
+      const d = Math.hypot(st.x - to.x, st.z - to.z);
+      if (!best || d < best.d) best = { st, d };
+    }
+    return best?.st ?? null;
+  },
+
+  /**
+   * Off to space: a guard walks to the cell, leads the prisoner to the launch pad, sees them into
+   * the rocket and walks back into the store. Without a free guard nobody goes anywhere.
+   */
   sendToSpace(i) {
     const cell = this.s.prison?.cells[i];
     if (!cell?.prisoner || !this.s.spacePad || this.rocketBusy() || !this.isOpen) return false;
+    const guard = this.freeGuard(PRISON_DOOR);
+    if (!guard) {
+      this.notify('toast.needGuard', {}, 'bad');
+      return false;
+    }
     if (!this.pay(SPACE.launchCost, 'ledger.space', { name: cell.prisoner.name })) return false;
     const c = cellSpot(i);
-    this.rt.prisonPeople.push({
-      id: `pp${this.rt.nextCid++}`, kind: 'toRocket', prisoner: cell.prisoner, x: c.x, z: c.z, heading: 0,
-      path: [...pathOutOfCell(i), { x: GATE.x, z: PAD_AT.z + 1.6 }, { x: PAD_AT.x, z: PAD_AT.z + 1.6 }, { x: PAD_AT.x, z: PAD_AT.z + 0.8 }],
-    });
+    const p = {
+      id: `pp${this.rt.nextCid++}`, kind: 'toRocket', stage: 'wait', cell: i, guardId: guard.id,
+      prisoner: cell.prisoner, x: c.x, z: c.z, heading: c.back ? Math.PI : 0, path: [],
+    };
+    this.rt.prisonPeople.push(p);
     cell.prisoner = null;
+    guard.escort = { rocket: p.id, phase: 'fetch' };
+    guard.path = [...this.toStreet(guard), ...pathIntoCell(i).slice(0, -1)];
     this.changed();
     return true;
+  },
+
+  /** The guard's part of a trip to the rocket. */
+  updateRocketEscort(st, dt) {
+    const e = st.escort;
+    const p = this.rt.prisonPeople.find((x) => x.id === e.rocket);
+    if (e.phase === 'back') {
+      if (this.move(st, dt)) st.escort = null;
+      return;
+    }
+    if (!p) {
+      this.guardBack(st);
+      return;
+    }
+    if (e.phase === 'board') {
+      return; // waits by the pad until the prisoner is in
+    }
+    if (!this.move(st, dt)) return;
+    if (e.phase === 'fetch') {
+      // at the cell door: out you come, follow me
+      e.phase = 'lead';
+      p.stage = 'follow';
+      st.path = [cellSpot(p.cell).corridor, PRISON_DOOR, GATE, { x: GATE.x, z: PAD_AT.z + 1.6 }, { x: PAD_AT.x + 0.9, z: PAD_AT.z + 1.8 }];
+      return;
+    }
+    // at the pad: in the rocket you go
+    e.phase = 'board';
+    p.stage = 'board';
+    p.path = [{ x: PAD_AT.x, z: PAD_AT.z + 1.6 }, { x: PAD_AT.x, z: PAD_AT.z + 0.8 }];
+  },
+
+  /** A guard walks from wherever they are back into the store. */
+  guardBack(st) {
+    const L = this.layout;
+    st.escort = { phase: 'back' };
+    st.path = [{ x: GATE.x, z: Math.min(st.z, SIDEWALK_Z) }, { x: GATE.x, z: SIDEWALK_Z }, { x: L.outsideDoor.x, z: SIDEWALK_Z },
+      L.outsideDoor, { x: L.door.x + 0.5, z: L.door.z + 0.5 }];
+  },
+
+  /** Up it goes. */
+  launchRocket(p) {
+    const s = this.s;
+    this.rt.prisonPeople = this.rt.prisonPeople.filter((x) => x !== p);
+    this.rt.rockets.push({ id: `rk${this.rt.nextCid++}`, t: 0, name: p.prisoner.name });
+    s.totals.toSpace = (s.totals.toSpace ?? 0) + 1;
+    this.notify('toast.toSpace', { name: p.prisoner.name });
+    const guard = this.rt.staff.find((st) => st.id === p.guardId);
+    if (guard?.escort?.rocket === p.id) this.guardBack(guard);
+    this.changed();
   },
 
   /** Escape: break the door or the window and run for it. A guard on duty may catch them again. */
@@ -328,18 +405,41 @@ export const prisonMethods = {
           }
         }
       }
+      if (p.kind === 'toRocket' && p.stage !== 'board') {
+        const guard = this.rt.staff.find((st) => st.id === p.guardId);
+        if (!guard?.escort || guard.escort.rocket !== p.id) {
+          // the guard was let go: back in the cell, and the launch is not paid for
+          const cell = cells[p.cell];
+          if (cell && !cell.prisoner) cell.prisoner = p.prisoner;
+          this.rt.prisonPeople = this.rt.prisonPeople.filter((x) => x !== p);
+          s.cash = Math.round((s.cash + SPACE.launchCost) * 100) / 100;
+          this.log('ledger.spaceRefund', SPACE.launchCost);
+          this.changed();
+          continue;
+        }
+        if (p.stage === 'follow') {
+          // cuffed, a step behind the guard
+          const tx = guard.x - Math.sin(guard.heading) * 0.75;
+          const tz = guard.z - Math.cos(guard.heading) * 0.75;
+          const k = Math.min(1, dt * 4);
+          p.x += (tx - p.x) * k;
+          p.z += (tz - p.z) * k;
+          p.heading = guard.heading;
+        }
+        continue;
+      }
       const speed = p.kind === 'escapee' ? 1.8 : 1;
       if (!this.move(p, dt * speed)) continue;
+      if (p.kind === 'toRocket') {
+        this.launchRocket(p);
+        continue;
+      }
       this.rt.prisonPeople = this.rt.prisonPeople.filter((x) => x !== p);
       if (p.kind === 'return') {
         if (cells[p.cell] && !cells[p.cell].prisoner) cells[p.cell].prisoner = p.prisoner;
         else this.notify('toast.escaped', {}, 'bad');
       } else if (p.kind === 'escapee') {
         this.notify('toast.escaped', {}, 'bad');
-      } else if (p.kind === 'toRocket') {
-        this.rt.rockets.push({ id: `rk${this.rt.nextCid++}`, t: 0, name: p.prisoner.name });
-        s.totals.toSpace = (s.totals.toSpace ?? 0) + 1;
-        this.notify('toast.toSpace', { name: p.prisoner.name });
       }
       this.changed();
     }

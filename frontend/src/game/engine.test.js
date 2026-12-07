@@ -828,13 +828,24 @@ test('space: a prisoner goes up in a rocket and is never seen again; thieves get
   g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
   assert.equal(g.sendToSpace(0), false, 'no launch pad yet');
   assert.ok(g.buySpacePad());
+  assert.equal(g.sendToSpace(0), false, 'no guard to take them');
+  g.hire('guard');
   const theft = g.theftChance();
   const cash = g.s.cash;
   assert.ok(g.sendToSpace(0));
   assert.equal(g.s.cash, cash - SPACE.launchCost);
   assert.equal(g.prisoners(), 0);
-  for (let i = 0; i < 400 && !g.rt.rockets.length; i++) g.tick(0.25);
+  const guard = g.rt.staff[0];
+  assert.equal(guard.escort.phase, 'fetch', 'the guard goes to get them');
+  assert.equal(g.rt.prisonPeople[0].stage, 'wait', 'the prisoner waits in the cell');
+  let followed = false;
+  for (let i = 0; i < 800 && !g.rt.rockets.length; i++) {
+    g.tick(0.25);
+    if (g.rt.prisonPeople[0]?.stage === 'follow') followed = true;
+  }
+  assert.ok(followed, 'walked behind the guard');
   assert.equal(g.rt.rockets.length, 1, 'lift-off');
+  assert.equal(guard.escort?.phase, 'back', 'the guard heads back to the store');
   assert.equal(g.s.totals.toSpace, 1);
   assert.ok(g.theftChance() < theft);
   runMinutes(g, SPACE.flightMinutes + 1);
@@ -861,4 +872,22 @@ test('advanceTime: runs the clock forward, skips the night, works while paused',
   assert.deepEqual([r.day, r.minute, r.closed], [3, DAY_START, false]);
   assert.equal(g.advanceTime(0), null);
   assert.equal(g.advanceTime('x'), null);
+});
+
+test('space: if the escorting guard is let go, the prisoner goes back in and the launch is refunded', () => {
+  const g = new Game(null, { random: seeded(1) });
+  g.s.cash = 100000;
+  g.buildPrison();
+  g.buySpacePad();
+  g.hire('guard');
+  g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
+  const cash = g.s.cash;
+  assert.ok(g.sendToSpace(0));
+  assert.equal(g.sendToSpace(0), false);
+  g.tick(0.25);
+  g.fire(g.s.employees[0].id);
+  g.tick(0.25);
+  assert.equal(g.s.prison.cells[0].prisoner?.name, 'Mo');
+  assert.equal(g.s.cash, cash);
+  assert.equal(g.rocketBusy(), false);
 });

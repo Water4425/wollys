@@ -398,6 +398,10 @@ const en = {
   'toast.toSpace': '{name} has been sent to space. Shoplifters think twice now.',
   'ledger.sold': 'Stock sold',
   'toast.sold': 'Sold for {money}.',
+  'toast.needGuard': 'A guard has to walk the prisoner to the rocket, and none is free.',
+  'ledger.spaceRefund': 'Rocket launch called off',
+  'prison.needGuard': 'Space: needs a free guard',
+  'prison.spaceTip': 'A guard walks the prisoner to the launch pad and sees them into the rocket.',
 };
 
 const nl = {
@@ -798,6 +802,10 @@ const nl = {
   'toast.toSpace': '{name} is de ruimte in gestuurd. Winkeldieven denken nu wel twee keer na.',
   'ledger.sold': 'Voorraad verkocht',
   'toast.sold': 'Verkocht voor {money}.',
+  'toast.needGuard': 'Een beveiliger moet de gevangene naar de raket brengen, en er is er geen vrij.',
+  'ledger.spaceRefund': 'Raketlancering afgeblazen',
+  'prison.needGuard': 'Ruimte: een vrije beveiliger nodig',
+  'prison.spaceTip': 'Een beveiliger brengt de gevangene naar het lanceerplatform en zet hem in de raket.',
 };
 
 const ru = {
@@ -1192,6 +1200,10 @@ const ru = {
   'toast.toSpace': '{name} отправлен в космос. Воры теперь дважды подумают.',
   'ledger.sold': 'Продажа товара',
   'toast.sold': 'Продано за {money}.',
+  'toast.needGuard': 'Отвести заключённого к ракете должен охранник, а свободных нет.',
+  'ledger.spaceRefund': 'Запуск ракеты отменён',
+  'prison.needGuard': 'Космос: нужен свободный охранник',
+  'prison.spaceTip': 'Охранник отводит заключённого на стартовую площадку и сажает в ракету.',
 };
 
 export const DICTS = { en, nl, ru };
