@@ -565,6 +565,7 @@ function Ghost({ game, placing, cell }) {
 function Person({ who, shirt, skin, carrying, cap = false }) {
   const ref = useRef();
   const legs = useRef([]);
+  const arms = useRef([]);
   const last = useRef({ x: who.x, z: who.z, phase: 0 });
   useFrame((_, dt) => {
     const g = ref.current;
@@ -578,6 +579,13 @@ function Person({ who, shirt, skin, carrying, cap = false }) {
     const swing = moved > 1e-4 ? Math.sin(last.current.phase) * 0.5 : 0;
     if (legs.current[0]) legs.current[0].rotation.x = swing;
     if (legs.current[1]) legs.current[1].rotation.x = -swing;
+    // arms swing against the leg on the same side; someone carrying a bear holds it in front
+    for (let i = 0; i < 2; i++) {
+      const arm = arms.current[i];
+      if (!arm) continue;
+      arm.rotation.x = carrying ? -0.95 : (i ? swing : -swing) * 0.8;
+      arm.rotation.z = carrying ? (i ? 0.25 : -0.25) : (i ? -0.06 : 0.06);
+    }
   });
   const shirtMat = useMemo(() => (typeof shirt === 'string' ? mat(shirt) : shirt), [shirt]);
   const skinMat = useMemo(() => mat(skin), [skin]);
@@ -589,6 +597,14 @@ function Person({ who, shirt, skin, carrying, cap = false }) {
         </group>
       ))}
       <mesh geometry={cylinder} material={shirtMat} position={[0, 0.8, 0]} scale={[0.2, 0.6, 0.15]} castShadow />
+      {/* arms: pivot at the shoulder; a sleeve in the shirt colour, then the forearm and hand */}
+      {[-0.24, 0.24].map((x, i) => (
+        <group key={x} position={[x, 1.03, 0]} ref={(el) => { arms.current[i] = el; }}>
+          <mesh geometry={cylinder} material={shirtMat} position={[0, -0.11, 0]} scale={[0.06, 0.24, 0.06]} castShadow />
+          <mesh geometry={cylinder} material={skinMat} position={[0, -0.3, 0]} scale={[0.045, 0.18, 0.045]} castShadow />
+          <mesh geometry={sphere} material={skinMat} position={[0, -0.41, 0]} scale={0.055} />
+        </group>
+      ))}
       <mesh geometry={sphere} material={skinMat} position={[0, 1.26, 0]} scale={0.17} castShadow />
       <mesh geometry={sphere} material={M.hair} position={[0, 1.33, -0.03]} scale={[0.175, 0.12, 0.17]} />
       {cap && (
