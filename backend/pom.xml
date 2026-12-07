@@ -11,7 +11,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>nl.wolly</groupId>
+    <groupId>org.Water4425</groupId>
     <artifactId>wolly-store</artifactId>
     <version>0.1.0</version>
     <name>wolly-store</name>

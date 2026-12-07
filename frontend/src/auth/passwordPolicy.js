@@ -1,4 +1,4 @@
-// Mirrors backend/src/main/java/nl/wolly/auth/PasswordPolicy.java.
+// Mirrors backend/src/main/java/org/Water4425/auth/PasswordPolicy.java.
 export const MIN_LENGTH = 10;
 export const MAX_BYTES = 72; // bcrypt ignores everything after 72 bytes
 
