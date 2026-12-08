@@ -1,5 +1,7 @@
 // Small fetch wrapper. Errors come back from the server as {error: CODE}; we throw ApiError(CODE).
 
+import { BUILD, markOutdated } from './version.js';
+
 export class ApiError extends Error {
   constructor(code, status, details = []) {
     super(code);
@@ -19,6 +21,8 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
       headers: {
         // required by the server on every state-changing request (CSRF guard)
         'X-Wolly': '1',
+        // which version of the game this page runs: the server refuses saves from another one
+        'X-Wolly-Build': BUILD,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
@@ -28,12 +32,16 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error ?? 'UNKNOWN', res.status, data?.details ?? []);
+  if (!res.ok) {
+    if (data?.error === 'OUTDATED') markOutdated();
+    throw new ApiError(data?.error ?? 'UNKNOWN', res.status, data?.details ?? []);
+  }
   return data;
 }
 
 export const api = {
   policy: () => request('GET', '/api/auth/policy'),
+  version: () => request('GET', '/api/auth/version'),
   me: () => request('GET', '/api/auth/me'),
   login: (username, password, rememberMe) => request('POST', '/api/auth/login', { username, password, rememberMe }),
   register: (username, password, invite) => request('POST', '/api/auth/register', { username, password, invite }),

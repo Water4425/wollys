@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import jakarta.servlet.http.Cookie;
 import org.Water4425.admin.AddUserCommand;
+import org.Water4425.common.BuildInfo;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -32,6 +33,14 @@ class AuthApiTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    BuildInfo buildInfo;
+
+    /** The version the page sends; "dev" when this server has no built frontend (no checks then). */
+    String currentBuild() {
+        return buildInfo.build() == null ? "dev" : buildInfo.build();
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -78,7 +87,7 @@ class AuthApiTest {
         MockHttpSession session = register("anna");
         mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk());
 
-        mvc.perform(put("/api/game/save").session(session).header("X-Wolly", "1")
+        mvc.perform(put("/api/game/save").session(session).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":42}"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/game/save").session(session))
@@ -149,7 +158,7 @@ class AuthApiTest {
     @Test
     void administratorDeletesUsersAndTheirSessionsStopWorking() throws Exception {
         MockHttpSession user = register("kees");
-        mvc.perform(put("/api/game/save").session(user).header("X-Wolly", "1")
+        mvc.perform(put("/api/game/save").session(user).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":1}")).andExpect(status().isOk());
         long id = ((Number) JsonPath.read(
                 mvc.perform(get("/api/auth/me").session(user)).andReturn().getResponse().getContentAsString(), "$.id"))
@@ -157,7 +166,7 @@ class AuthApiTest {
 
         MockHttpSession admin = admin();
         mvc.perform(delete("/api/admin/users/" + id).session(admin).header("X-Wolly", "1")).andExpect(status().isOk());
-        mvc.perform(put("/api/game/save").session(user).header("X-Wolly", "1")
+        mvc.perform(put("/api/game/save").session(user).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":2}"))
                 .andExpect(status().isUnauthorized());
         assertThat(jdbc.queryForObject("select count(*) from game_saves where user_id = ?", Integer.class, id)).isZero();
@@ -235,5 +244,21 @@ class AuthApiTest {
                 .andExpect(jsonPath("$.error").value("CANNOT_DELETE_SELF"));
         mvc.perform(delete("/api/admin/users/" + johnId).session(admin()).header("X-Wolly", "1"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void anOutdatedPageCannotSave() throws Exception {
+        MockHttpSession session = register("olga");
+        mvc.perform(get("/api/auth/version")).andExpect(status().isOk());
+        if (buildInfo.build() == null) return; // no built frontend on this machine: nothing is checked
+        mvc.perform(put("/api/game/save").session(session).header("X-Wolly", "1").header("X-Wolly-Build", "old-build")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":1}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("OUTDATED"));
+        mvc.perform(put("/api/game/save").session(session).header("X-Wolly", "1") // pages from before the check
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":1}"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/game/save").session(session).header("X-Wolly", "1").header("X-Wolly-Build", "old-build"))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/auth/version")).andExpect(jsonPath("$.build").value(buildInfo.build()));
     }
 }

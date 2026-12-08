@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.Water4425.auth.AuthInterceptor;
 import org.Water4425.common.ApiException;
+import org.Water4425.common.BuildInfo;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,12 +23,22 @@ import tools.jackson.databind.ObjectMapper;
 public class GameController {
     static final int MAX_SAVE_CHARS = 512 * 1024;
 
+    /** The header in which the page says which version of the game it runs. */
+    static final String BUILD_HEADER = "X-Wolly-Build";
+
     private final GameSaveRepository saves;
     private final ObjectMapper mapper;
+    private final BuildInfo buildInfo;
 
-    public GameController(GameSaveRepository saves, ObjectMapper mapper) {
+    public GameController(GameSaveRepository saves, ObjectMapper mapper, BuildInfo buildInfo) {
         this.saves = saves;
         this.mapper = mapper;
+        this.buildInfo = buildInfo;
+    }
+
+    /** An outdated page must not overwrite a save made by the current game: it has to reload first. */
+    private void requireCurrentVersion(HttpServletRequest http) {
+        if (buildInfo.outdated(http.getHeader(BUILD_HEADER))) throw new ApiException(HttpStatus.CONFLICT, "OUTDATED");
     }
 
     @GetMapping(value = "/save", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -42,6 +53,7 @@ public class GameController {
     @PutMapping(value = "/save", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> store(@RequestBody String body, HttpServletRequest http) {
         long userId = AuthInterceptor.requireUserId(http);
+        requireCurrentVersion(http);
         if (body.length() > MAX_SAVE_CHARS) throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "SAVE_TOO_LARGE");
         JsonNode node;
         try {
@@ -59,6 +71,7 @@ public class GameController {
     @Transactional
     @DeleteMapping("/save")
     public Map<String, Object> reset(HttpServletRequest http) {
+        requireCurrentVersion(http);
         saves.deleteById(AuthInterceptor.requireUserId(http));
         return Map.of("ok", true);
     }

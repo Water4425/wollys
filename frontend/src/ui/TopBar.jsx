@@ -3,6 +3,7 @@ import { LangToggle, useI18n } from '../i18n.jsx';
 import { weekday } from '../game/engine.js';
 import { DAYS_PER_WEEK } from '../game/catalog.js';
 import { clock } from './format.js';
+import { BUILD } from '../version.js';
 
 function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
   const { t } = useI18n();
@@ -27,6 +28,7 @@ function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
       {open && (
         <div className="card menu-pop">
           <div className="muted small-text">{t('auth.loggedInAs', { name: user.username })}</div>
+          <div className="muted small-text">{t('hud.version', { build: BUILD })}</div>
           <hr />
           {user.admin && (
             <>

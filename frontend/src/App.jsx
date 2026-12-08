@@ -2,6 +2,47 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { useI18n } from './i18n.jsx';
 import AuthScreen from './auth/AuthScreen.jsx';
+import { BUILD, markOutdated, onOutdated } from './version.js';
+
+const VERSION_CHECK_MS = 60 * 1000;
+
+/**
+ * True once the server has another version of the game than this page: checked every minute, when
+ * the window gets focus again, and whenever the server refuses a save as outdated.
+ */
+function useOutdated() {
+  const [outdated, setOutdated] = useState(false);
+  useEffect(() => {
+    const off = onOutdated(() => setOutdated(true));
+    if (BUILD === 'dev') return off; // the dev server reloads by itself
+    const check = () => api.version().then((v) => {
+      if (v?.build && v.build !== BUILD) markOutdated();
+    }, () => {});
+    check();
+    const id = setInterval(check, VERSION_CHECK_MS);
+    window.addEventListener('focus', check);
+    return () => {
+      off();
+      clearInterval(id);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+  return outdated;
+}
+
+/** Covers everything: this version may not be played any more. */
+function OutdatedScreen() {
+  const { t } = useI18n();
+  return (
+    <div className="outdated-screen" role="alertdialog" aria-modal="true">
+      <div className="card">
+        <h2>🔄 {t('update.title')}</h2>
+        <p>{t('update.text')}</p>
+        <button className="btn primary wide" onClick={() => window.location.reload()}>{t('update.reload')}</button>
+      </div>
+    </div>
+  );
+}
 
 // The 3D game (three.js) is big; load it only after logging in.
 const GameScreen = lazy(() => import('./game/GameScreen.jsx'));
@@ -32,12 +73,22 @@ export default function App() {
   useEffect(() => {
     if (user) document.title = t('app.title');
   }, [user, t]);
+  const outdated = useOutdated();
 
-  if (user === undefined) return <Loading />;
-  if (!user) return <AuthScreen onLoggedIn={setUser} />;
+  let page;
+  if (user === undefined) page = <Loading />;
+  else if (!user) page = <AuthScreen onLoggedIn={setUser} />;
+  else {
+    page = (
+      <Suspense fallback={<Loading />}>
+        <GameScreen key={user.id} user={user} onLogout={logout} />
+      </Suspense>
+    );
+  }
   return (
-    <Suspense fallback={<Loading />}>
-      <GameScreen key={user.id} user={user} onLogout={logout} />
-    </Suspense>
+    <>
+      {page}
+      {outdated && <OutdatedScreen />}
+    </>
   );
 }

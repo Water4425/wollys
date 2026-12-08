@@ -111,8 +111,15 @@ game right away, prints the new cash and shows up in the ledger as “Cheat”.
 `advanceTime(60)` runs the game forward that many minutes (60 is an hour, 1440 a day, at most 30
 days at once); the night is skipped as usual, and it works while paused.
 To start over, choose **Reset all progress** in the account menu (top right) and confirm.
-After updating, restart
-the server (Ctrl+C, then `./run.sh`) and reload the page, or the browser keeps running the old game.
+
+### Updating
+
+`git pull origin main`, then restart the server with `./run.sh` (not `--no-build`: that starts the
+jar built last time, so the old game). Every build has its own version, shown in the account menu
+(top right). Pages still running an older version get a "new version" screen within a minute (or
+when the window gets focus) and must reload; the server refuses their saves, so an old page can never
+overwrite a newer save. The page itself is never cached, so a reload always gets the new version.
+If you still see an old feature after reloading, the server is still running the old build.
 
 ## Building one jar
 

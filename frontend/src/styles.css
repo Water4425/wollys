@@ -330,3 +330,7 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 .row.wrap { flex-wrap: wrap; gap: 0.35em; }
 
 .menu-pop .danger-text { color: #c62828; }
+
+/* a newer version of the game is out: nothing works until the page is reloaded */
+.outdated-screen { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(40, 28, 30, 0.72); }
+.outdated-screen .card { max-width: 420px; padding: 1.5em; text-align: center; }

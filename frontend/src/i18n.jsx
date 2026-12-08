@@ -373,6 +373,11 @@ const en = {
   'furniture.selfcheckout': 'Self-scan checkout',
   'furniture.desc.selfcheckout': '1×1, needs room in front for a queue. No cashier needed: customers scan their own bears. Now and then (more often with more bears) a guard has to check the purchase, and is not watching for shoplifters meanwhile. Without a free guard you click it to check yourself.',
   'scene.check': 'Check needed! Click to check',
+  'update.title': 'A new version is out',
+  'update.text': 'The game was updated. Reload the page to keep playing; this old version can no longer save.',
+  'update.reload': 'Reload now',
+  'hud.version': 'Version {build}',
+  'err.OUTDATED': 'This page runs an old version of the game. Reload the page.',
 };
 
 const nl = {
@@ -748,6 +753,11 @@ const nl = {
   'furniture.selfcheckout': 'Zelfscankassa',
   'furniture.desc.selfcheckout': '1×1, heeft ruimte ervoor nodig voor een rij. Geen kassamedewerker nodig: klanten scannen zelf. Af en toe (vaker bij meer beren) moet een beveiliger de aankoop controleren en let hij even niet op winkeldieven. Is er geen beveiliger vrij, klik er dan op om zelf te controleren.',
   'scene.check': 'Controle nodig! Klik om te controleren',
+  'update.title': 'Er is een nieuwe versie',
+  'update.text': 'Het spel is bijgewerkt. Herlaad de pagina om verder te spelen; deze oude versie kan niet meer opslaan.',
+  'update.reload': 'Nu herladen',
+  'hud.version': 'Versie {build}',
+  'err.OUTDATED': 'Deze pagina draait een oude versie van het spel. Herlaad de pagina.',
 };
 
 const ru = {
@@ -1117,6 +1127,11 @@ const ru = {
   'furniture.selfcheckout': 'Касса самообслуживания',
   'furniture.desc.selfcheckout': '1×1, перед ней нужно место для очереди. Кассир не нужен: покупатели сканируют сами. Иногда (чаще при большем числе мишек) охранник должен проверить покупку и в это время не следит за ворами. Если свободного охранника нет, нажмите на кассу и проверьте сами.',
   'scene.check': 'Нужна проверка! Нажмите, чтобы проверить',
+  'update.title': 'Вышла новая версия',
+  'update.text': 'Игра обновилась. Перезагрузите страницу, чтобы продолжить; эта старая версия больше не может сохранять.',
+  'update.reload': 'Перезагрузить',
+  'hud.version': 'Версия {build}',
+  'err.OUTDATED': 'На этой странице старая версия игры. Перезагрузите страницу.',
 };
 
 export const DICTS = { en, nl, ru };
