@@ -862,3 +862,25 @@ test('queues only stand on free floor, also when a shelf blocks the straight lin
     }
   }
 });
+
+test('a stocker on its way to a package turns around when you unpack it first', () => {
+  const g = new Game(null, { random: seeded(2) });
+  g.hire('stocker');
+  g.orderBears('white', 6);
+  g.orderBears('pink', 6);
+  runMinutes(g, DELIVERY_MINUTES);
+  let st;
+  for (let i = 0; i < 600 && !st; i++) {
+    runMinutes(g, 0.05);
+    st = g.rt.staff.find((o) => o.task?.kind === 'unpack' && o.task.phase !== 'work');
+  }
+  assert.ok(st, 'the stocker sets off for a package');
+  const first = st.task.id;
+  assert.ok(g.unpack(first));
+  runMinutes(g, 0.05);
+  assert.notEqual(st.task?.id, first, 'no longer walking to the package you took');
+  assert.equal(st.task?.kind, 'unpack', 'goes for the other package instead');
+  g.unpack(st.task.id);
+  runMinutes(g, 0.05);
+  assert.notEqual(st.task?.kind, 'unpack', 'nothing left to carry');
+});

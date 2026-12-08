@@ -1855,6 +1855,12 @@ export class Game {
         else this.patrol(st, sdt);
         continue;
       }
+      if (st.task && !this.staffTaskValid(st.task)) {
+        // someone else did it (you unpacked the package, the shelf was filled or moved): find a new job
+        st.task = null;
+        st.path = [];
+        this.assignStaffTask(st);
+      }
       if (st.task?.phase === 'work') {
         st.timer -= sdt;
         if (st.timer <= 0) this.finishStaffTask(st);
@@ -1948,6 +1954,17 @@ export class Game {
       }
     }
     this.sendHome(st, start, prefix);
+  }
+
+  /** Whether a stocker's or cleaner's job still needs doing. */
+  staffTaskValid(task) {
+    if (task.kind === 'unpack') return this.s.packages.some((p) => p.id === task.id);
+    if (task.kind === 'clean') return this.s.litter.some((l) => l.id === task.id);
+    if (task.kind === 'restock') {
+      const f = this.findFurniture(task.id);
+      return !!f && f.slots.includes(null) && (this.s.inventory.bears[f.restock ?? f.lastColor] ?? 0) > 0;
+    }
+    return true;
   }
 
   /** Nothing to do: wait at home. */
