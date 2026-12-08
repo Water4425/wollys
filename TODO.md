@@ -17,3 +17,5 @@
 3. **More stores in more streets**: the current store is your starter. Later you can buy plots in
    other streets: bigger and more expensive plots, with room to build more parking. The new areas
    are expensive.
+4. **Homes with people living in them**: houses around the lot where NPCs live; they go out (to
+   shops, yours or a rival's) and come back home.
