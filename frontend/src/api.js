@@ -11,6 +11,10 @@ export class ApiError extends Error {
   }
 }
 
+// When this page loaded its game (server time): the server refuses saves from before an
+// administrator reset this player's progress.
+let loadedAt = '0';
+
 async function request(method, path, body, { raw = false, keepalive = false } = {}) {
   let res;
   try {
@@ -23,6 +27,7 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
         'X-Wolly': '1',
         // which version of the game this page runs: the server refuses saves from another one
         'X-Wolly-Build': BUILD,
+        'X-Wolly-Loaded-At': loadedAt,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
@@ -30,10 +35,13 @@ async function request(method, path, body, { raw = false, keepalive = false } = 
   } catch {
     throw new ApiError('NETWORK', 0);
   }
+  const loaded = res.headers.get('X-Wolly-Loaded-At');
+  if (loaded) loadedAt = loaded;
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     if (data?.error === 'OUTDATED') markOutdated();
+    if (data?.error === 'RESET') markOutdated('reset');
     throw new ApiError(data?.error ?? 'UNKNOWN', res.status, data?.details ?? []);
   }
   return data;
@@ -57,4 +65,5 @@ export const api = {
   revokeInvite: (id) => request('DELETE', `/api/admin/invites/${id}`),
   listUsers: () => request('GET', '/api/admin/users'),
   deleteUser: (id) => request('DELETE', `/api/admin/users/${id}`),
+  resetProgress: (id) => request('DELETE', `/api/admin/users/${id}/save`),
 };

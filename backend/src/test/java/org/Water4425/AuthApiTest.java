@@ -261,4 +261,34 @@ class AuthApiTest {
                 .andExpect(status().isConflict());
         mvc.perform(get("/api/auth/version")).andExpect(jsonPath("$.build").value(buildInfo.build()));
     }
+
+    @Test
+    void theAdministratorCanResetAPlayersProgress() throws Exception {
+        MockHttpSession player = register("rita");
+        // the player's page loads its game, then saves
+        String loadedAt = mvc.perform(get("/api/game/save").session(player))
+                .andReturn().getResponse().getHeader("X-Wolly-Loaded-At");
+        mvc.perform(put("/api/game/save").session(player).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
+                        .header("X-Wolly-Loaded-At", loadedAt).contentType(MediaType.APPLICATION_JSON).content("{\"cash\":99}"))
+                .andExpect(status().isOk());
+        Long id = jdbc.queryForObject("SELECT id FROM users WHERE username = 'rita'", Long.class);
+        Thread.sleep(5);
+
+        MockHttpSession admin = admin();
+        mvc.perform(delete("/api/admin/users/" + id + "/save").session(player).header("X-Wolly", "1")).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/users/" + id + "/save").session(admin).header("X-Wolly", "1")).andExpect(status().isOk());
+        mvc.perform(delete("/api/admin/users/999999/save").session(admin).header("X-Wolly", "1")).andExpect(status().isNotFound());
+
+        // the page that was still open may not put the old game back
+        mvc.perform(put("/api/game/save").session(player).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
+                        .header("X-Wolly-Loaded-At", loadedAt).contentType(MediaType.APPLICATION_JSON).content("{\"cash\":99}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("RESET"));
+        // after reloading, the store starts over and saves again
+        Thread.sleep(5);
+        var reload = mvc.perform(get("/api/game/save").session(player)).andExpect(status().isNoContent()).andReturn();
+        mvc.perform(put("/api/game/save").session(player).header("X-Wolly", "1").header("X-Wolly-Build", currentBuild())
+                        .header("X-Wolly-Loaded-At", reload.getResponse().getHeader("X-Wolly-Loaded-At"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":1}"))
+                .andExpect(status().isOk());
+    }
 }

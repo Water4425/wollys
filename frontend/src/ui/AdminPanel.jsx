@@ -121,11 +121,13 @@ function Users({ me }) {
   const load = useCallback(() => api.listUsers().then(setUsers, (e) => setError(errorKey(e))), []);
   useEffect(() => { load(); }, [load]);
 
-  const remove = async (id) => {
+  // confirm: {id, what: 'delete' | 'reset'}
+  const run = async (id, what) => {
     setConfirm(null);
     setError(null);
     try {
-      await api.deleteUser(id);
+      if (what === 'reset') await api.resetProgress(id);
+      else await api.deleteUser(id);
     } catch (e) {
       setError(errorKey(e));
     }
@@ -148,14 +150,21 @@ function Users({ me }) {
                 <td>{when(u.createdAt)}</td>
                 <td>{when(u.lastSaved)}</td>
                 <td className="num">
-                  {u.id !== me?.id && (confirm === u.id ? (
+                  {u.id !== me?.id && (confirm?.id === u.id ? (
                     <span className="row end">
-                      <span className="small-text">{t('admin.confirmDelete', { name: u.username })}</span>
-                      <button className="btn danger small" onClick={() => remove(u.id)}>{t('admin.delete')}</button>
+                      <span className="small-text">
+                        {t(confirm.what === 'reset' ? 'admin.confirmReset' : 'admin.confirmDelete', { name: u.username })}
+                      </span>
+                      <button className="btn danger small" onClick={() => run(u.id, confirm.what)}>
+                        {t(confirm.what === 'reset' ? 'admin.reset' : 'admin.delete')}
+                      </button>
                       <button className="btn ghost small" onClick={() => setConfirm(null)}>{t('hud.confirmNo')}</button>
                     </span>
                   ) : (
-                    <button className="btn ghost small" onClick={() => setConfirm(u.id)}>🗑️ {t('admin.delete')}</button>
+                    <span className="row end">
+                      <button className="btn ghost small" onClick={() => setConfirm({ id: u.id, what: 'reset' })}>↺ {t('admin.reset')}</button>
+                      <button className="btn ghost small" onClick={() => setConfirm({ id: u.id, what: 'delete' })}>🗑️ {t('admin.delete')}</button>
+                    </span>
                   ))}
                 </td>
               </tr>

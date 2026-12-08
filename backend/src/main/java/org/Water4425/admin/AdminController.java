@@ -13,6 +13,8 @@ import org.Water4425.auth.UserRepository;
 import org.Water4425.common.ApiException;
 import org.Water4425.game.GameSave;
 import org.Water4425.game.GameSaveRepository;
+import org.Water4425.game.ProgressReset;
+import org.Water4425.game.ProgressResetRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -29,9 +31,12 @@ public class AdminController {
     private final InviteService invites;
     private final UserRepository users;
     private final GameSaveRepository saves;
+    private final ProgressResetRepository resets;
     private final RememberMeService rememberMe;
 
-    public AdminController(InviteService invites, UserRepository users, GameSaveRepository saves, RememberMeService rememberMe) {
+    public AdminController(InviteService invites, UserRepository users, GameSaveRepository saves, ProgressResetRepository resets,
+            RememberMeService rememberMe) {
+        this.resets = resets;
         this.invites = invites;
         this.users = users;
         this.saves = saves;
@@ -79,8 +84,22 @@ public class AdminController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CANNOT_DELETE_SELF");
         }
         saves.findById(id).ifPresent(saves::delete);
+        resets.findById(id).ifPresent(resets::delete);
         rememberMe.forgetUser(id);
         users.delete(user);
+        return Map.of("ok", true);
+    }
+
+    /**
+     * Resets a player's progress: their save is deleted, and a page of theirs that is still open may
+     * not save the old game back (it is told to reload and starts over).
+     */
+    @Transactional
+    @DeleteMapping("/users/{id}/save")
+    public Map<String, Object> resetProgress(@PathVariable long id) {
+        users.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND"));
+        saves.findById(id).ifPresent(saves::delete);
+        resets.save(new ProgressReset(id, Instant.now()));
         return Map.of("ok", true);
     }
 }

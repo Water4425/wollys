@@ -11,9 +11,9 @@ const VERSION_CHECK_MS = 60 * 1000;
  * the window gets focus again, and whenever the server refuses a save as outdated.
  */
 function useOutdated() {
-  const [outdated, setOutdated] = useState(false);
+  const [outdated, setOutdated] = useState(null); // null, 'version' or 'reset'
   useEffect(() => {
-    const off = onOutdated(() => setOutdated(true));
+    const off = onOutdated((reason) => setOutdated((old) => old ?? reason));
     if (BUILD === 'dev') return off; // the dev server reloads by itself
     const check = () => api.version().then((v) => {
       if (v?.build && v.build !== BUILD) markOutdated();
@@ -31,13 +31,14 @@ function useOutdated() {
 }
 
 /** Covers everything: this version may not be played any more. */
-function OutdatedScreen() {
+function OutdatedScreen({ reason }) {
   const { t } = useI18n();
+  const key = reason === 'reset' ? 'update.reset' : 'update';
   return (
     <div className="outdated-screen" role="alertdialog" aria-modal="true">
       <div className="card">
-        <h2>🔄 {t('update.title')}</h2>
-        <p>{t('update.text')}</p>
+        <h2>🔄 {t(`${key}.title`)}</h2>
+        <p>{t(`${key}.text`)}</p>
         <button className="btn primary wide" onClick={() => window.location.reload()}>{t('update.reload')}</button>
       </div>
     </div>
@@ -88,7 +89,7 @@ export default function App() {
   return (
     <>
       {page}
-      {outdated && <OutdatedScreen />}
+      {outdated && <OutdatedScreen reason={outdated} />}
     </>
   );
 }

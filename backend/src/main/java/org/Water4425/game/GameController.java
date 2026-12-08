@@ -25,15 +25,35 @@ public class GameController {
 
     /** The header in which the page says which version of the game it runs. */
     static final String BUILD_HEADER = "X-Wolly-Build";
+    /**
+     * When the page loaded its game (server time in ms): sent back by the server on load and reset,
+     * and by the page with every save.
+     */
+    static final String LOADED_HEADER = "X-Wolly-Loaded-At";
 
     private final GameSaveRepository saves;
+    private final ProgressResetRepository resets;
     private final ObjectMapper mapper;
     private final BuildInfo buildInfo;
 
-    public GameController(GameSaveRepository saves, ObjectMapper mapper, BuildInfo buildInfo) {
+    public GameController(GameSaveRepository saves, ProgressResetRepository resets, ObjectMapper mapper, BuildInfo buildInfo) {
         this.saves = saves;
+        this.resets = resets;
         this.mapper = mapper;
         this.buildInfo = buildInfo;
+    }
+
+    /** A page that loaded its game before an administrator reset this player's progress may not save. */
+    private void requireNotReset(long userId, HttpServletRequest http) {
+        ProgressReset reset = resets.findById(userId).orElse(null);
+        if (reset == null) return;
+        long loadedAt;
+        try {
+            loadedAt = Long.parseLong(String.valueOf(http.getHeader(LOADED_HEADER)));
+        } catch (NumberFormatException e) {
+            loadedAt = 0;
+        }
+        if (reset.getResetAt().toEpochMilli() > loadedAt) throw new ApiException(HttpStatus.CONFLICT, "RESET");
     }
 
     /** An outdated page must not overwrite a save made by the current game: it has to reload first. */
@@ -44,9 +64,10 @@ public class GameController {
     @GetMapping(value = "/save", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> load(HttpServletRequest http) {
         long userId = AuthInterceptor.requireUserId(http);
+        String now = String.valueOf(System.currentTimeMillis());
         return saves.findById(userId)
-                .map(s -> ResponseEntity.ok(s.getData()))
-                .orElseGet(() -> ResponseEntity.noContent().build());
+                .map(s -> ResponseEntity.ok().header(LOADED_HEADER, now).body(s.getData()))
+                .orElseGet(() -> ResponseEntity.noContent().header(LOADED_HEADER, now).build());
     }
 
     @Transactional
@@ -54,6 +75,7 @@ public class GameController {
     public Map<String, Object> store(@RequestBody String body, HttpServletRequest http) {
         long userId = AuthInterceptor.requireUserId(http);
         requireCurrentVersion(http);
+        requireNotReset(userId, http);
         if (body.length() > MAX_SAVE_CHARS) throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "SAVE_TOO_LARGE");
         JsonNode node;
         try {
@@ -70,9 +92,10 @@ public class GameController {
 
     @Transactional
     @DeleteMapping("/save")
-    public Map<String, Object> reset(HttpServletRequest http) {
+    public ResponseEntity<Map<String, Object>> reset(HttpServletRequest http) {
         requireCurrentVersion(http);
         saves.deleteById(AuthInterceptor.requireUserId(http));
-        return Map.of("ok", true);
+        // the fresh game counts as loaded now
+        return ResponseEntity.ok().header(LOADED_HEADER, String.valueOf(System.currentTimeMillis())).body(Map.of("ok", true));
     }
 }

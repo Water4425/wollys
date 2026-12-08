@@ -379,6 +379,11 @@ const en = {
   'hud.version': 'Version {build}',
   'err.OUTDATED': 'This page runs an old version of the game. Reload the page.',
   'land.areaTip': 'Tip: hold Shift and drag over the grass to buy a whole area at once.',
+  'admin.reset': 'Reset progress',
+  'admin.confirmReset': 'Reset all progress of {name}? Their store starts over.',
+  'update.reset.title': 'Your progress was reset',
+  'update.reset.text': 'An administrator reset your progress. Reload to start a new store.',
+  'err.RESET': 'Your progress was reset by an administrator. Reload the page.',
 };
 
 const nl = {
@@ -760,6 +765,11 @@ const nl = {
   'hud.version': 'Versie {build}',
   'err.OUTDATED': 'Deze pagina draait een oude versie van het spel. Herlaad de pagina.',
   'land.areaTip': 'Tip: houd Shift ingedrukt en sleep over het gras om een heel stuk in één keer te kopen.',
+  'admin.reset': 'Voortgang resetten',
+  'admin.confirmReset': 'Alle voortgang van {name} resetten? De winkel begint opnieuw.',
+  'update.reset.title': 'Je voortgang is gereset',
+  'update.reset.text': 'Een beheerder heeft je voortgang gereset. Herlaad om een nieuwe winkel te beginnen.',
+  'err.RESET': 'Je voortgang is gereset door een beheerder. Herlaad de pagina.',
 };
 
 const ru = {
@@ -1135,6 +1145,11 @@ const ru = {
   'hud.version': 'Версия {build}',
   'err.OUTDATED': 'На этой странице старая версия игры. Перезагрузите страницу.',
   'land.areaTip': 'Совет: удерживайте Shift и проведите по траве, чтобы купить сразу целый участок.',
+  'admin.reset': 'Сбросить прогресс',
+  'admin.confirmReset': 'Сбросить весь прогресс {name}? Магазин начнётся заново.',
+  'update.reset.title': 'Ваш прогресс сброшен',
+  'update.reset.text': 'Администратор сбросил ваш прогресс. Перезагрузите страницу, чтобы начать новый магазин.',
+  'err.RESET': 'Администратор сбросил ваш прогресс. Перезагрузите страницу.',
 };
 
 export const DICTS = { en, nl, ru };
