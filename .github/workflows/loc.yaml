@@ -18,7 +18,7 @@ jobs:
       - name: Install cloc
         run: |
           sudo apt-get update
-          sudo apt-get install --yes cloc
+          sudo apt-get install --yes cloc fastfetch
 
       - name: Count source lines
         shell: bash
@@ -29,3 +29,4 @@ jobs:
             --not-match-f='(^|/)[^/]*(\.test|\.spec)\.[^/]+$' \
             | tee /tmp/loc-report.md
           cat /tmp/loc-report.md >> "$GITHUB_STEP_SUMMARY"
+          fastfetch
