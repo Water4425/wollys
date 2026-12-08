@@ -769,3 +769,62 @@ test('a new rival opens a little way from your store, where you can see it', () 
     assert.ok(d >= 2 && d <= 4, `seed ${seed}: ${d} plots away`);
   }
 });
+
+test('self-scan checkout: no cashier needed; checks call a guard away from watching', () => {
+  const g = new Game(null, { random: seeded(11) });
+  g.s.cash = 10000;
+  g.s.reputation = 100;
+  g.theftChance = () => 0;
+  g.s.inventory.furniture.selfcheckout = 1;
+  const k = g.place('selfcheckout', 6, 19, 0);
+  assert.ok(k);
+  assert.ok(g.register(k.id).self);
+  g.hire('cashier');
+  assert.equal(g.s.employees[0].register, 'main', 'cashiers never go to a self-scan checkout');
+  assert.equal(g.assignCashier(g.s.employees[0].id, k.id), false);
+  g.hire('guard');
+  g.s.inventory.furniture.shelf_large = 1;
+  const f = g.place('shelf_large', 3, 20, 0);
+  g.s.inventory.bears.white = 400;
+  let selfPaid = false;
+  let checked = false;
+  for (let i = 0; i < 12000 && !(selfPaid && checked); i++) {
+    if (g.s.summary) g.startNextDay();
+    if (i % 40 === 0) g.fillShelf(f.id, 'white');
+    g.tick(0.25);
+    if (g.rt.customers.some((c) => c.state === 'pay' && c.reg === k.id)) selfPaid = true;
+    const guard = g.rt.staff.find((st) => st.role === 'guard');
+    if (guard.check) checked = true;
+  }
+  assert.ok(selfPaid, 'customers paid at the self-scan checkout');
+  assert.ok(checked, 'a guard came over for a check');
+});
+
+test('self-scan checkout without a guard: the player checks', () => {
+  const g = new Game(null, { random: () => 0.01 }); // every roll asks for a check
+  g.s.inventory.furniture.selfcheckout = 1;
+  const k = g.place('selfcheckout', 6, 19, 0);
+  const reg = g.register(k.id);
+  const c = { id: 77, x: reg.front.x + 0.5, z: reg.front.z + 0.5, state: 'queue', path: [], items: [{ color: 'white', price: 20 }], reg: k.id, patience: 30, stolen: [] };
+  g.rt.customers.push(c);
+  g.rt.queue.push(c);
+  g.tick(0.05);
+  assert.equal(c.state, 'check');
+  assert.ok(g.checkWaitingAt(k.id), 'waiting for the player');
+  assert.equal(g.waitingCustomer(), null, 'not a "serve" customer');
+  assert.ok(g.playerCheck(k.id));
+  assert.equal(c.state, 'pay');
+});
+
+test('item cheats: a numbered list, and adding by number or key', () => {
+  const g = new Game(null);
+  const list = g.itemList();
+  assert.equal(list[0].id, 1);
+  assert.ok(list.some((it) => it.kind === 'rabbit') && list.some((it) => it.kind === 'furniture'));
+  const white = list.find((it) => it.key === 'white');
+  const before = g.s.inventory.bears.white;
+  assert.equal(g.addItem(white.id, 5).have, before + 5);
+  assert.equal(g.addItem('shelf_large', 2).have, g.s.inventory.furniture.shelf_large);
+  assert.equal(g.addItem('nope'), null);
+  assert.equal(g.addItem(1, 0), null);
+});

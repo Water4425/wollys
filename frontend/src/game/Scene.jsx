@@ -53,6 +53,7 @@ const M = {
   smoke: mat('#d8d8d8', { transparent: true, opacity: 0.55, depthWrite: false }),
   scorch: mat('#2b2622'),
   glass: mat('#2a3a4a', { metalness: 0.4, roughness: 0.15 }),
+  doorGlass: mat('#cfe8f7', { transparent: true, opacity: 0.35, metalness: 0.2, roughness: 0.05, depthWrite: false }),
   lamp: mat('#fff6d0', { emissive: '#fff2b0', emissiveIntensity: 0.6 }),
   rear: mat('#b3261e', { emissive: '#7a0d08', emissiveIntensity: 0.5 }),
   paint: mat('#f4f4f4'),
@@ -348,6 +349,42 @@ function Walls({ game, width, depth, landKey }) {
       {/* door frame */}
       <Box material={M.woodDark} position={[DOOR_X, 0.5, depth]} scale={[0.12, 1, 0.14]} />
       <Box material={M.woodDark} position={[DOOR_X + 1, 0.5, depth]} scale={[0.12, 1, 0.14]} />
+      <AutoDoor game={game} x={DOOR_X} z={depth} />
+      <AutoDoor game={game} x={game.layout.staffDoor.x} z={STORE_Z0} />
+    </group>
+  );
+}
+
+/**
+ * Sliding glass doors in the one-cell opening from (x, z) to (x + 1, z). They open by themselves
+ * when anybody walks up and close again behind them (read from the game every frame).
+ */
+function AutoDoor({ game, x, z }) {
+  const left = useRef();
+  const right = useRef();
+  const open = useRef(0);
+  useFrame((_, delta) => {
+    const cx = x + 0.5;
+    const near = (p) => Math.abs(p.x - cx) < 1.1 && Math.abs(p.z - z) < 1.5;
+    const rt = game.rt;
+    const someone = rt.customers.some(near) || rt.staff.some(near) || (rt.rivalPeople ?? []).some(near);
+    const target = someone ? 1 : 0;
+    open.current += Math.sign(target - open.current) * Math.min(Math.abs(target - open.current), delta * 3);
+    const slide = open.current * 0.46;
+    if (left.current) left.current.position.x = x + 0.25 - slide;
+    if (right.current) right.current.position.x = x + 0.75 + slide;
+  });
+  return (
+    <group>
+      <Box material={M.metal} position={[x + 0.5, 1.02, z]} scale={[1.05, 0.06, 0.12]} />
+      <group ref={left} position={[x + 0.25, 0, z]}>
+        <Box material={M.doorGlass} position={[0, 0.5, 0]} scale={[0.48, 0.96, 0.04]} />
+        <Box material={M.metal} position={[0.22, 0.5, 0]} scale={[0.03, 0.96, 0.05]} />
+      </group>
+      <group ref={right} position={[x + 0.75, 0, z]}>
+        <Box material={M.doorGlass} position={[0, 0.5, 0]} scale={[0.48, 0.96, 0.04]} />
+        <Box material={M.metal} position={[-0.22, 0.5, 0]} scale={[0.03, 0.96, 0.05]} />
+      </group>
     </group>
   );
 }
@@ -569,16 +606,37 @@ function RegisterModel() {
   );
 }
 
-/** "Serve" over a placed register when a customer waits there with no cashier: click to serve. */
-function RegisterSigns({ game, serveLabel }) {
-  return game.s.furniture.filter((f) => f.type === 'register' && game.waitingAt(f.id)).map((f) => (
+/** A self-scan kiosk: a slim stand with a tilted screen, a scanner and a bagging shelf, facing +z. */
+function SelfCheckoutModel() {
+  return (
+    <group>
+      <Box material={M.paint} position={[0, 0.45, -0.15]} scale={[0.55, 0.9, 0.4]} />
+      <Box material={M.metal} position={[0, 0.93, -0.05]} scale={[0.6, 0.06, 0.6]} />
+      <Box material={M.screen} position={[0, 1.25, -0.2]} scale={[0.42, 0.3, 0.03]} rotation={[-0.35, 0, 0]} />
+      <Box material={M.alarmOn} position={[0.18, 0.97, 0.1]} scale={[0.14, 0.02, 0.14]} />
+      <Box material={M.wood} position={[-0.42, 0.75, 0]} scale={[0.3, 0.04, 0.5]} />
+    </group>
+  );
+}
+
+/**
+ * Signs over placed registers: "Serve" when a customer waits with no cashier, "Check" when a
+ * self-scan customer needs a check and no guard is free. Click to do it yourself.
+ */
+function RegisterSigns({ game, serveLabel, checkLabel }) {
+  const sign = (f, label, onClick) => (
     <group key={f.id} position={[f.x + 0.5, 0, f.z + 0.5]}
-      onClick={(e) => { if (isClick(e)) { e.stopPropagation(); game.serveCustomer(); } }}
+      onClick={(e) => { if (isClick(e)) { e.stopPropagation(); onClick(); } }}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { document.body.style.cursor = ''; }}>
-      <Label text={`❗ ${serveLabel}`} position={[0, 1.8, 0]} height={0.5} bg="#e05780" fg="#ffffff" bounce />
+      <Label text={label} position={[0, 1.8, 0]} height={0.5} bg="#e05780" fg="#ffffff" bounce />
     </group>
-  ));
+  );
+  return game.s.furniture.map((f) => {
+    if (f.type === 'register' && game.waitingAt(f.id)) return sign(f, `❗ ${serveLabel}`, () => game.serveCustomer());
+    if (f.type === 'selfcheckout' && game.checkWaitingAt(f.id)) return sign(f, `🛡️ ${checkLabel}`, () => game.playerCheck(f.id));
+    return null;
+  });
 }
 
 /** The basket stand by the entrance: a low stand with a stack of baskets. */
@@ -671,6 +729,7 @@ const Furniture = memo(function Furniture({ f, onOpen, disabled }) {
       {f.type === 'checkpoint' && <Checkpoint />}
       {f.type === 'baskets' && <BasketStand />}
       {f.type === 'register' && <RegisterModel />}
+      {f.type === 'selfcheckout' && <SelfCheckoutModel />}
       {def.slots > 0 && f.slots.map((color, i) => color && (
         <Bear key={i} color={color} position={slots[i]} scale={scale} />
       ))}
@@ -688,11 +747,20 @@ function Ghost({ game, placing, cell }) {
       <mesh geometry={box} position={[0, 0.3, 0]} scale={[w - 0.04, 0.6, d - 0.04]}>
         <meshStandardMaterial color={ok ? '#4caf50' : '#e53935'} transparent opacity={0.45} depthWrite={false} />
       </mesh>
-      {/* arrow showing the front (local +z before rotation) */}
-      <mesh position={[0, 0.62, 0]} rotation={[-Math.PI / 2, 0, -(placing.rot * Math.PI) / 2]}>
-        <coneGeometry args={[0.14, 0.35, 3]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
+      {/* an arrow pointing out of the front, turned the same way as the furniture (+z at rot 0) */}
+      <group rotation={[0, (placing.rot * Math.PI) / 2, 0]}>
+        <mesh position={[0, 0.62, FURNITURE[placing.type].d / 2 - 0.15]} rotation={[Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.14, 0.35, 3]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+        {FURNITURE[placing.type].register && (
+          // where the queue will stand
+          <mesh position={[0, 0.02, 1]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.9, 0.9]} />
+            <meshBasicMaterial color={ok ? '#4caf50' : '#e53935'} transparent opacity={0.3} depthWrite={false} />
+          </mesh>
+        )}
+      </group>
     </group>
   );
 }
@@ -1222,7 +1290,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       {game.s.launcher && <Launcher onClick={() => onRival(null)} />}
       {game.rt.missiles.map((m) => <Missile key={m.id} m={m} />)}
       <Parking count={game.s.parking} />
-      <RegisterSigns game={game} serveLabel={t('scene.serve')} />
+      <RegisterSigns game={game} serveLabel={t('scene.serve')} checkLabel={t('scene.check')} />
       {game.rt.cars.map((car) => <Car key={car.id} car={car} />)}
       {game.rt.explosions.map((e) => <Explosion key={e.id} e={e} />)}
       {game.rt.rivalPeople.map((p) => (

@@ -15,15 +15,3 @@
 2. **Ideas**: seasonal events (Christmas rush), staff skills/levels, customer reviews,
    a second floor, more furniture (checkout lane, window display).
 3. `backend/package-lock.json` is a stray file (npm was run in `backend/`); it can be deleted.
-
-## Later (asked for, not started)
-
-- Fix: cash registers cannot be placed in some spots where they should fit. (The check wants the
-  cell in front free for the queue, inside the store and reachable; one of those rules is probably
-  too strict, for example next to a wall or with other rotations.)
-- Doors that open and close:
-  - store doors that open automatically when someone walks up;
-- Cheats `viewItemIDList()` (list every item with its id) and `addItemToInventory(id)`.
-- Self-scan checkout: costs more to place than a register and needs no cashier. Every now and then a
-  customer needs security to take a look: a 10% chance, plus 10% for every Wolly in the purchase. While
-  a guard is busy there, they are not watching for shoplifters.

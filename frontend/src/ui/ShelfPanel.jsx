@@ -92,7 +92,8 @@ export default function ShelfPanel({ game, id, onClose, onMove }) {
 
   return (
     <Modal title={`${FURNITURE_ICON[f.type]} ${t(`furniture.${f.type}`)}`} onClose={onClose} className="shelf" footer={footer}>
-      {def.register && <RegisterStaff game={game} f={f} />}
+      {def.register && !def.self && <RegisterStaff game={game} f={f} />}
+      {def.self && <p>🛡️ {t('furniture.desc.selfcheckout')}</p>}
       {def.slots === 0 ? (!def.register && <p>🪴 {t('shelf.plant')}</p>) : (
         <>
           <section>

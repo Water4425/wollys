@@ -28,6 +28,10 @@ Beyond buying and selling there is more to manage:
   or on a shelf).
 - **Extra cash registers** to place in the store, each with room for its own queue. Assign a cashier
   to each (in the Staff tab or by clicking the register); you serve any register without one.
+- **Self-scan checkouts** (€2,400): no cashier needed. Now and then (a 10% chance plus 10% per bear
+  bought) a guard has to check the purchase, and is not watching for shoplifters meanwhile; without
+  a free guard you click the checkout to check it yourself.
+- **Automatic doors** at the entrance and the staff door slide open when someone walks up.
 - **Staff**: up to 100 per role. Employees get better with time on the job (five levels): they
   walk, work and serve faster, and guards see and catch more.
 - **Selling stock**: the computer's Sell tab (and Sell on any placed furniture) pays back half of
@@ -101,6 +105,9 @@ Both development and production builds have a money cheat for every player, admi
 not: `addMoney(1000)` in the browser console (a negative number takes money away). It saves the
 game right away, prints the new cash and shows up in the ledger as “Cheat”.
 `viewNextRivalStoreCreationTime()` tells the day and hour the next rival store will be founded.
+`viewItemIDList()` lists every item (bears, rabbits, furniture) with its id, and
+`addItemToInventory(id, amount)` puts that many in the stockroom (by number or key, e.g.
+`addItemToInventory('shelf_large', 2)`).
 `advanceTime(60)` runs the game forward that many minutes (60 is an hour, 1440 a day, at most 30
 days at once); the night is skipped as usual, and it works while paused.
 To start over, choose **Reset all progress** in the account menu (top right) and confirm.
@@ -182,16 +189,6 @@ server.servlet.session.cookie.secure=true
 
 If a reverse proxy terminates TLS, also set `server.forward-headers-strategy=framework` so Spring
 sees the original scheme and client address (the login rate limiter uses the client address).
-
-## Real bear meshes
-
-The bears are built from spheres by default (`frontend/src/game/Bear.jsx`). To use a real model:
-
-1. Put a `.glb` file in `frontend/public/models/`, for example `frontend/public/models/wolly.glb`.
-   Make the model white or neutral grey (it is tinted per colour), about 1 unit tall, standing
-   on y = 0 and facing +Z.
-2. In `frontend/src/game/catalog.js`, set `export const BEAR_MODEL_URL = '/models/wolly.glb';`
-3. Rebuild. While the model loads, the sphere bear is shown.
 
 ## Tuning the game
 

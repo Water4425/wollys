@@ -370,6 +370,9 @@ const en = {
   'register.hireFirst': 'Hire a cashier first.',
   'ledger.sold': 'Stock sold',
   'toast.sold': 'Sold for {money}.',
+  'furniture.selfcheckout': 'Self-scan checkout',
+  'furniture.desc.selfcheckout': '1×1, needs room in front for a queue. No cashier needed: customers scan their own bears. Now and then (more often with more bears) a guard has to check the purchase, and is not watching for shoplifters meanwhile. Without a free guard you click it to check yourself.',
+  'scene.check': 'Check needed! Click to check',
 };
 
 const nl = {
@@ -742,6 +745,9 @@ const nl = {
   'register.hireFirst': 'Neem eerst een kassamedewerker aan.',
   'ledger.sold': 'Voorraad verkocht',
   'toast.sold': 'Verkocht voor {money}.',
+  'furniture.selfcheckout': 'Zelfscankassa',
+  'furniture.desc.selfcheckout': '1×1, heeft ruimte ervoor nodig voor een rij. Geen kassamedewerker nodig: klanten scannen zelf. Af en toe (vaker bij meer beren) moet een beveiliger de aankoop controleren en let hij even niet op winkeldieven. Is er geen beveiliger vrij, klik er dan op om zelf te controleren.',
+  'scene.check': 'Controle nodig! Klik om te controleren',
 };
 
 const ru = {
@@ -1108,6 +1114,9 @@ const ru = {
   'register.hireFirst': 'Сначала наймите кассира.',
   'ledger.sold': 'Продажа товара',
   'toast.sold': 'Продано за {money}.',
+  'furniture.selfcheckout': 'Касса самообслуживания',
+  'furniture.desc.selfcheckout': '1×1, перед ней нужно место для очереди. Кассир не нужен: покупатели сканируют сами. Иногда (чаще при большем числе мишек) охранник должен проверить покупку и в это время не следит за ворами. Если свободного охранника нет, нажмите на кассу и проверьте сами.',
+  'scene.check': 'Нужна проверка! Нажмите, чтобы проверить',
 };
 
 export const DICTS = { en, nl, ru };

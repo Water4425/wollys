@@ -4,7 +4,7 @@
 // customers walking around; those are not saved (closing time clears them anyway).
 
 import {
-  BANKRUPT_LIMIT, BASKETS, PARKING, SCAN_MINUTES, SELL_BACK, SKILL, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  BANKRUPT_LIMIT, BASKETS, PARKING, SCAN_MINUTES, SELL_BACK, SELF_CHECK, SKILL, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
   DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_D, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
   QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
@@ -742,7 +742,7 @@ export class Game {
     if (role === 'cashier') {
       // the first register without a cashier
       const taken = new Set(this.s.employees.filter((x) => x.role === 'cashier').map((x) => x.register ?? 'main'));
-      e.register = this.registers().find((r) => !taken.has(r.id))?.id ?? 'main';
+      e.register = this.registers().find((r) => !r.self && !taken.has(r.id))?.id ?? 'main';
     }
     this.s.employees.push(e);
     this.log('ledger.hireFee', -def.hireFee, { name });
@@ -802,7 +802,7 @@ export class Game {
       const d = FRONT[f.rot % 4];
       const front = { x: f.x + d.x, z: f.z + d.z };
       out.push({
-        id: f.id, x: f.x, z: f.z, front, dir: d, lane: [front, { x: front.x + d.x, z: front.z + d.z }],
+        id: f.id, self: !!FURNITURE[f.type].self, x: f.x, z: f.z, front, dir: d, lane: [front, { x: front.x + d.x, z: front.z + d.z }],
         face: Math.atan2(-d.x, -d.z),
         staffAt: { x: f.x + 0.5 - d.x * 0.55, z: f.z + 0.5 - d.z * 0.55, heading: Math.atan2(d.x, d.z) },
       });
@@ -824,7 +824,7 @@ export class Game {
   /** Send a cashier to another register. */
   assignCashier(empId, regId) {
     const e = this.employee(empId);
-    if (!e || e.role !== 'cashier' || !this.register(regId)) return false;
+    if (!e || e.role !== 'cashier' || !this.register(regId) || this.register(regId).self) return false;
     e.register = regId;
     this.changed();
     return true;
@@ -1090,8 +1090,8 @@ export class Game {
   /** Is someone waiting at the front of the queue to be helped? */
   /** The first customer waiting at a register without a cashier (the player serves them). */
   waitingCustomer() {
-    return this.rt.queue.find((c) => c.state === 'queue' && c.arrived && this.queueIndex(c) === 0 && !this.cashierAt(c.reg))
-      ?? null;
+    return this.rt.queue.find((c) => c.state === 'queue' && c.arrived && this.queueIndex(c) === 0 && !this.cashierAt(c.reg)
+      && !this.register(c.reg)?.self) ?? null;
   }
 
   customerWaiting() {
@@ -1102,6 +1102,93 @@ export class Game {
   waitingAt(regId) {
     const c = this.waitingCustomer();
     return !!c && (c.reg ?? 'main') === (regId ?? 'main');
+  }
+
+  // ---------- cheats: items ----------
+
+  /** Everything that can be in the stockroom: numbered, with its key, kind and how many you have. */
+  itemList() {
+    const inv = this.s.inventory;
+    return [
+      ...BEAR_KEYS.map((k) => ({ key: k, kind: BEAR_COLORS[k].kind === 'rabbit' ? 'rabbit' : 'bear', have: inv.bears[k] ?? 0 })),
+      ...FURNITURE_KEYS.map((k) => ({ key: k, kind: 'furniture', have: inv.furniture[k] ?? 0 })),
+    ].map((it, i) => ({ id: i + 1, ...it }));
+  }
+
+  /** Cheat: put `n` of item `id` (its number or key from itemList) in the stockroom. */
+  addItem(id, n = 1) {
+    const it = this.itemList().find((x) => x.id === Number(id) || x.key === id);
+    const k = Math.floor(Number(n));
+    if (!it || !Number.isFinite(k) || k < 1 || k > 100000) return null;
+    const inv = it.kind === 'furniture' ? this.s.inventory.furniture : this.s.inventory.bears;
+    inv[it.key] = (inv[it.key] ?? 0) + k;
+    this.changed();
+    return { ...it, have: inv[it.key] };
+  }
+
+  // ---------- self-scan checks ----------
+
+  /** The nearest guard who is not checking already walks to the self-scan checkout. */
+  callGuardToCheck(c, reg) {
+    let best = null;
+    for (const st of this.rt.staff) {
+      if (st.role !== 'guard' || st.check) continue;
+      const d = Math.hypot(st.x - c.x, st.z - c.z);
+      if (!best || d < best.d) best = { st, d };
+    }
+    if (!best) {
+      c.waitingPlayer = true; // no guard free: the player has to come and look
+      return;
+    }
+    c.waitingPlayer = false;
+    const st = best.st;
+    st.check = c.id;
+    st.timer = 0;
+    const tx = reg.front.x;
+    const tz = reg.front.z;
+    const path = this.findPath(st, (x, z) => Math.abs(x - tx) + Math.abs(z - tz) === 1 && !(x === reg.x && z === reg.z));
+    st.path = (path ?? []).slice(1).map(center);
+  }
+
+  /** A guard at a self-scan checkout: walk over, look for a moment, back to patrolling. */
+  updateCheck(st, dt) {
+    const c = this.rt.customers.find((x) => x.id === st.check && x.state === 'check');
+    if (!c) {
+      st.check = null;
+      return;
+    }
+    if (st.path.length) {
+      this.move(st, dt * this.speedOf(st));
+      return;
+    }
+    st.heading = Math.atan2(c.x - st.x, c.z - st.z);
+    st.timer += dt * this.speedOf(st);
+    if (st.timer >= SELF_CHECK.checkMinutes) this.passCheck(c);
+  }
+
+  /** The purchase is fine: the customer scans and pays. */
+  passCheck(c) {
+    this.releaseChecker(c);
+    c.state = 'pay';
+    c.timer = SELF_CHECK.scanMinutes;
+    c.waitingPlayer = false;
+  }
+
+  releaseChecker(c) {
+    for (const st of this.rt.staff) if (st.check === c.id) st.check = null;
+  }
+
+  /** A customer at self-scan checkout `regId` waiting for the player to check them, if any. */
+  checkWaitingAt(regId) {
+    return this.rt.customers.find((c) => c.state === 'check' && c.checkFor === regId && c.waitingPlayer) ?? null;
+  }
+
+  /** The player checks the purchase at a self-scan checkout. */
+  playerCheck(regId) {
+    const c = this.checkWaitingAt(regId);
+    if (!c) return false;
+    this.passCheck(c);
+    return true;
   }
 
   /** The player serves the customer at the register. */
@@ -1365,6 +1452,17 @@ export class Game {
           this.s.reputation = clamp(this.s.reputation - 1, 0, 100);
           this.notify('toast.walkedOut', {}, 'bad');
           this.lose(c, 'walkedOut');
+        } else if (c.arrived && reg.self) {
+          // scan it yourself; now and then security has to take a look first
+          const n = c.items.length;
+          if (this.random() < SELF_CHECK.base + SELF_CHECK.perBear * n) {
+            c.state = 'check';
+            c.checkFor = reg.id;
+            this.callGuardToCheck(c, reg);
+          } else {
+            c.state = 'pay';
+            c.timer = SELF_CHECK.scanMinutes;
+          }
         } else if (c.arrived && this.cashierAt(reg.id)) {
           c.state = 'pay';
           c.timer = 1.5 / this.speedOf(this.cashierAt(reg.id)); // experienced cashiers are quicker
@@ -1374,6 +1472,21 @@ export class Game {
       case 'steal':
         if (this.watchThief(c)) break;
         if (this.move(c, dt)) this.resolveTheft(c);
+        break;
+      case 'check':
+        // waiting for a guard (or the player) to check the purchase
+        c.patience -= dt;
+        if (c.patience <= -QUEUE_PATIENCE) {
+          for (const it of c.items) this.s.inventory.bears[it.color]++;
+          c.items = [];
+          c.carrying = null;
+          this.s.reputation = clamp(this.s.reputation - 1, 0, 100);
+          this.notify('toast.walkedOut', {}, 'bad');
+          this.releaseChecker(c);
+          this.lose(c, 'walkedOut');
+        } else if (!this.rt.staff.some((st) => st.check === c.id) && !c.waitingPlayer) {
+          this.callGuardToCheck(c, this.register(c.checkFor) ?? this.register('main'));
+        }
         break;
       case 'pay':
         c.timer -= dt;
@@ -1456,7 +1569,7 @@ export class Game {
     c.state = 'queue';
     c.patience = QUEUE_PATIENCE;
     // the shortest queue at an open register (the main one is always open: you can serve there)
-    const open = this.registers().filter((r) => r.id === 'main' || this.cashierAt(r.id));
+    const open = this.registers().filter((r) => r.id === 'main' || r.self || this.cashierAt(r.id));
     const len = (r) => this.rt.queue.filter((q) => (q.reg ?? 'main') === r.id).length + (this.cashierAt(r.id) ? 0 : 0.5);
     c.reg = open.sort((a, b) => len(a) - len(b))[0].id;
     this.rt.queue.push(c);
@@ -1496,7 +1609,7 @@ export class Game {
     // the nearest guard
     let guard = null;
     for (const st of this.rt.staff) {
-      if (st.role !== 'guard') continue;
+      if (st.role !== 'guard' || st.check) continue; // busy at a self-scan checkout
       if (!guard || Math.hypot(st.x - c.x, st.z - c.z) < Math.hypot(guard.x - c.x, guard.z - c.z)) guard = st;
     }
     const lv = guard ? this.level(this.employee(guard.id)) - 1 : 0;
@@ -1671,7 +1784,8 @@ export class Game {
         continue;
       }
       if (st.role === 'guard') {
-        this.patrol(st, sdt);
+        if (st.check) this.updateCheck(st, sdt);
+        else this.patrol(st, sdt);
         continue;
       }
       if (st.task?.phase === 'work') {

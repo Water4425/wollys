@@ -132,7 +132,7 @@ function StaffTab({ game }) {
                   {e.role === 'cashier' && (
                     <select value={e.register ?? 'main'} onChange={(ev) => game.assignCashier(e.id, ev.target.value === 'main' ? 'main' : Number(ev.target.value))}
                       aria-label={t('pc.registerFor', { name: e.name })}>
-                      {game.registers().map((r, i) => (
+                      {game.registers().filter((r) => !r.self).map((r, i) => (
                         <option key={r.id} value={r.id}>{r.id === 'main' ? t('pc.registerMain') : t('pc.registerN', { n: i + 1 })}</option>
                       ))}
                     </select>

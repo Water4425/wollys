@@ -141,6 +141,22 @@ function GameView({ game, user, onLogout, onNewGame }) {
       console.info(`The next rival store will be founded on ${text}.`);
       return { day: n.day, weekday: days[weekday(n.day)], hour: Math.floor(n.minute / 60), minute: n.minute % 60, time: n.time, text };
     };
+    // item cheats: viewItemIDList() shows every item with its id; addItemToInventory(id, n) adds n of it
+    window.viewItemIDList = () => {
+      const rows = game.itemList().map((it) => ({ id: it.id, key: it.key, kind: it.kind, inStock: it.have }));
+      console.table(rows);
+      return rows;
+    };
+    window.addItemToInventory = (id, n = 1) => {
+      const it = game.addItem(id, n);
+      if (!it) {
+        console.warn('addItemToInventory needs an id from viewItemIDList() (its number or key) and an amount from 1 to 100000, e.g. addItemToInventory(1, 10)');
+        return null;
+      }
+      save();
+      console.info(`Stockroom now has ${it.have} × ${it.key}`);
+      return it.have;
+    };
     // time skip: advanceTime(60) runs the game an hour forward. It runs in slices of a few game
     // hours with a pause in between, so the page keeps responding during a long skip.
     window.advanceTime = (minutes) => {
@@ -183,6 +199,8 @@ function GameView({ game, user, onLogout, onNewGame }) {
       delete window.addMoney;
       delete window.viewNextRivalStoreCreationTime;
       delete window.advanceTime;
+      delete window.viewItemIDList;
+      delete window.addItemToInventory;
       delete window.wolly;
     };
   }, [game, save]);

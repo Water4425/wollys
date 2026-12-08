@@ -1,7 +1,6 @@
-import { memo, Suspense, useMemo } from 'react';
+import { memo } from 'react';
 import * as THREE from 'three';
-import { useGLTF } from '@react-three/drei';
-import { BEAR_COLORS, BEAR_MODEL_URL } from './catalog.js';
+import { BEAR_COLORS } from './catalog.js';
 
 // Shared geometries and materials: there can be hundreds of bears on screen.
 const sphere = new THREE.SphereGeometry(1, 20, 16);
@@ -109,37 +108,9 @@ function ProceduralRabbit({ color }) {
   );
 }
 
-/** Loads the user's mesh (BEAR_MODEL_URL) and tints it per color. */
-function MeshBear({ color }) {
-  const { scene } = useGLTF(BEAR_MODEL_URL);
-  const clone = useMemo(() => {
-    const c = scene.clone(true);
-    const tint = new THREE.Color(BEAR_COLORS[color]?.hex ?? '#ffffff');
-    c.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.material = o.material.clone();
-        if (o.material.color) o.material.color.multiply(tint);
-      }
-    });
-    return c;
-  }, [scene, color]);
-  return <primitive object={clone} />;
-}
-
 export const Bear = memo(function Bear({ color, ...props }) {
   if (BEAR_COLORS[color]?.kind === 'rabbit') {
     return <group {...props}><ProceduralRabbit color={color} /></group>;
   }
-  return (
-    <group {...props}>
-      {BEAR_MODEL_URL ? (
-        <Suspense fallback={<ProceduralBear color={color} />}>
-          <MeshBear color={color} />
-        </Suspense>
-      ) : (
-        <ProceduralBear color={color} />
-      )}
-    </group>
-  );
+  return <group {...props}><ProceduralBear color={color} /></group>;
 });

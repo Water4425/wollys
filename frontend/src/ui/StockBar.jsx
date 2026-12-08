@@ -1,7 +1,7 @@
 import { useI18n } from '../i18n.jsx';
 import { BEAR_COLORS, BEAR_KEYS, FURNITURE_KEYS } from '../game/catalog.js';
 
-export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴', checkpoint: '🚨', baskets: '🧺', register: '🧾' };
+export const FURNITURE_ICON = { shelf_small: '🗄️', shelf_large: '📚', table: '🪵', plant: '🪴', checkpoint: '🚨', baskets: '🧺', register: '🧾', selfcheckout: '🛒' };
 
 export function Swatch({ color }) {
   // rabbits get long ears on their swatch

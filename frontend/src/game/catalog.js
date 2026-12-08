@@ -85,9 +85,18 @@ export const FURNITURE = {
   baskets: { price: 150, w: 1, d: 1, slots: 0, power: 0, appeal: 0 },
   // an extra cash register; a cashier must be assigned to it. Customers queue in front of it.
   register: { price: 900, w: 1, d: 1, slots: 0, power: 5, appeal: 0, register: true },
+  // a self-scan checkout: no cashier, but now and then a guard has to take a look (SELF_CHECK)
+  selfcheckout: { price: 2400, w: 1, d: 1, slots: 0, power: 8, appeal: 0, register: true, self: true },
 };
 
 /** Selling stock (stockroom bears and furniture, or a placed piece) pays back this share. */
+/**
+ * Self-scan checkouts: customers scan their own bears (`scanMinutes`, slower than a cashier). A
+ * check is needed with chance `base` + `perBear` × bears bought; a guard walks over and looks for
+ * `checkMinutes` (not watching for shoplifters meanwhile). Without a guard the player clicks it.
+ */
+export const SELF_CHECK = { base: 0.1, perBear: 0.1, scanMinutes: 2.5, checkMinutes: 1.5 };
+
 export const SELL_BACK = 0.5;
 
 /** Customers stop in a security gate for this long (game minutes) while it scans them. */
@@ -232,10 +241,3 @@ export const WALK_SPEED = 1.2; // metres per game minute
  * per game minute.
  */
 export const PARKING = { price: 600, max: 8, boost: 0.04, carShare: 0.4, trafficPerHour: 25, carSpeed: 7 };
-
-/**
- * If you have real 3D meshes for the bears, put a .glb in frontend/public/models/
- * and set its path here (for example '/models/wolly.glb'). The model is tinted per color,
- * so make it white/neutral, about 1 unit tall, facing +Z, standing on y = 0.
- */
-export const BEAR_MODEL_URL = null;
