@@ -17,4 +17,3 @@
 3. **More stores in more streets**: the current store is your starter. Later you can buy plots in
    other streets: bigger and more expensive plots, with room to build more parking. The new areas
    are expensive.
-4. `backend/package-lock.json` is a stray file (npm was run in `backend/`); it can be deleted.
