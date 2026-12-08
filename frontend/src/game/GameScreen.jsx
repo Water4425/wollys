@@ -141,19 +141,42 @@ function GameView({ game, user, onLogout, onNewGame }) {
       console.info(`The next rival store will be founded on ${text}.`);
       return { day: n.day, weekday: days[weekday(n.day)], hour: Math.floor(n.minute / 60), minute: n.minute % 60, time: n.time, text };
     };
-    // time skip: advanceTime(60) runs the game an hour forward
+    // time skip: advanceTime(60) runs the game an hour forward. It runs in slices of a few game
+    // hours with a pause in between, so the page keeps responding during a long skip.
     window.advanceTime = (minutes) => {
-      const r = game.advanceTime(minutes);
-      if (!r) {
+      let left = Math.min(Number(minutes), 30 * 24 * 60);
+      if (!Number.isFinite(left) || left <= 0) {
         console.warn('advanceTime needs a number of minutes above 0, for example advanceTime(60) for an hour');
         return null;
       }
-      save();
       const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-      const time = `${String(Math.floor(r.minute / 60)).padStart(2, '0')}:${String(r.minute % 60).padStart(2, '0')}`;
-      const text = r.closed ? `Day ${r.day} (${days[weekday(r.day)]}), closed for the night` : `Day ${r.day} (${days[weekday(r.day)]}) at ${time}`;
-      console.info(`It is now ${text}. Cash: ${game.s.cash}`);
-      return { day: r.day, weekday: days[weekday(r.day)], time, closed: r.closed, cash: game.s.cash, text };
+      const total = left;
+      const wasPaused = game.paused;
+      game.paused = true; // the real-time clock waits while we skip
+      return new Promise((resolve) => {
+        const slice = () => {
+          const ask = Math.min(left, game.s.summary ? 720 + 240 : 240); // the night is 12 hours
+          const r = game.advanceTime(ask);
+          const used = r ? ask - r.left : 0;
+          left -= used;
+          if (r && left > 1e-6 && used > 0 && !game.s.gameOver) {
+            if (total > 1440) console.info(`advanceTime: ${Math.round(((total - left) / total) * 100)}%`);
+            setTimeout(slice, 0);
+            return;
+          }
+          game.paused = wasPaused;
+          game.emit();
+          save();
+          const minute = Math.floor(game.s.minute);
+          const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+          const closed = !!game.s.summary;
+          const day = game.s.day;
+          const text = closed ? `Day ${day} (${days[weekday(day)]}), closed for the night` : `Day ${day} (${days[weekday(day)]}) at ${time}`;
+          console.info(`It is now ${text}. Cash: ${game.s.cash}`);
+          resolve({ day, weekday: days[weekday(day)], time, closed, cash: game.s.cash, text });
+        };
+        slice();
+      });
     };
     if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
     return () => {

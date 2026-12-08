@@ -13,5 +13,15 @@ export default defineConfig({
     outDir: '../backend/src/main/resources/static',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        // three.js and the r3f libraries in their own file: it rarely changes, so after an update
+        // browsers only download the (much smaller) game code again
+        manualChunks(id) {
+          if (/node_modules\/(three|@react-three|three-stdlib|troika|maath|camera-controls)/.test(id)) return 'three';
+          return undefined;
+        },
+      },
+    },
   },
 });

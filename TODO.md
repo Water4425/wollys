@@ -10,7 +10,8 @@
 - Russian translation and a 3-way language picker (EN/NL/RU).
 
 ## Later
-1. **Bundle size**: split the ~1 MB three.js chunk with `manualChunks` in `vite.config.js`.
+1. **Bundle size**: done for updates (three.js has its own cached file); the first load is still
+   ~340 kB gzipped. Dropping unused drei helpers could trim it further.
 2. **Ideas**: seasonal events (Christmas rush), staff skills/levels, customer reviews,
    a second floor, more furniture (checkout lane, window display).
 3. **Hosting**: if the game is put on the internet (e.g. via Cloudflare Tunnel), set
@@ -20,10 +21,6 @@
 
 ## Later (asked for, not started)
 
-- advanceTime() freezes the game for a long time on big skips. It runs every tick synchronously on
-  the main thread (0.5 game minute per step, the full simulation each step). Reread that code; ideas:
-  run it in chunks with a progress note (setTimeout / requestAnimationFrame between chunks), bigger
-  steps or a lighter simulation while skipping, and no React updates until it is done.
 - Fix: cash registers cannot be placed in some spots where they should fit. (The check wants the
   cell in front free for the queue, inside the store and reachable; one of those rules is probably
   too strict, for example next to a wall or with other rotations.)

@@ -262,10 +262,15 @@ export class Game {
 
   // ---------- land ----------
 
-  /** Owned cells as a width × depth grid (1 = part of the store). Cached until land changes. */
+  /**
+   * Owned cells as a width × depth grid (1 = part of the store). Cached until land changes: buying
+   * land always puts a new array in s.land, so comparing the array itself is enough (and cheap; this
+   * is called thousands of times per game minute).
+   */
   ownedGrid() {
-    const key = this.s.land.join(',');
-    if (this._ownedKey !== key) {
+    const key = this.s.land;
+    if (this._ownedKey !== key || this._ownedLen !== key.length) {
+      this._ownedLen = key.length;
       const g = new Uint8Array(LOT_W * LOT_D);
       for (const id of this.s.land) {
         const px = id % PLOTS_W;
@@ -1138,7 +1143,8 @@ export class Game {
    * Runs the game forward by `minutes` of clock time, as if that much time had passed: customers
    * shop, staff work, deliveries arrive. The night (20:00 to 08:00) is skipped as always: a day that
    * ends on the way starts the next morning, and the end-of-day report is kept only when the time
-   * runs out during the night. Returns where the clock ends up, or null when nothing can run.
+   * runs out during the night. Returns where the clock ends up and `left`, the minutes not used
+   * (the rest of a night that had not passed yet), or null when nothing can run.
    */
   advanceTime(minutes) {
     minutes = Number(minutes);
@@ -1163,7 +1169,7 @@ export class Game {
     this.paused = paused;
     this.dirty = true;
     this.emit();
-    return { day: this.s.day, minute: Math.floor(this.s.minute), closed: !!this.s.summary };
+    return { day: this.s.day, minute: Math.floor(this.s.minute), closed: !!this.s.summary, left: Math.max(0, left) };
   }
 
   spawnCustomers(dt) {
