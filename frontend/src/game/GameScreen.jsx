@@ -11,7 +11,6 @@ import ComputerPanel from '../ui/ComputerPanel.jsx';
 import ShelfPanel from '../ui/ShelfPanel.jsx';
 import { BuyLand, DaySummary, GameOver, Help, RivalDialog } from '../ui/Dialogs.jsx';
 import AdminPanel from '../ui/AdminPanel.jsx';
-import PrisonPanel from '../ui/PrisonPanel.jsx';
 import { weekday } from './engine.js';
 
 const AUTOSAVE_MS = 15_000;
@@ -76,9 +75,6 @@ function GameView({ game, user, onLogout, onNewGame }) {
   const [rivalPanel, setRivalPanel] = useState(null); // null | {id}: a rival store (or the launcher) was clicked
   const openRival = useCallback((id) => setRivalPanel({ id }), []);
   const closeRival = useCallback(() => setRivalPanel(null), []);
-  const [prisonOpen, setPrisonOpen] = useState(false);
-  const openPrison = useCallback(() => setPrisonOpen(true), []);
-  const closePrison = useCallback(() => setPrisonOpen(false), []);
   const saving = useRef(Promise.resolve());
 
   // ---------- saving ----------
@@ -243,14 +239,13 @@ function GameView({ game, user, onLogout, onNewGame }) {
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
           onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} onBuyLand={setLandToBuy}
-          onRival={openRival} onPrison={openPrison} />
+          onRival={openRival} />
         <Banners game={game} placing={placing} onCancelPlacing={() => setPlacing(null)} />
         <Toasts game={game} version={version} />
       </main>
       <StockBar game={game} placing={placing} onPlace={startPlacing} />
 
-      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} onPrison={openPrison} />}
-      {prisonOpen && game.s.prison && <PrisonPanel game={game} onClose={closePrison} />}
+      {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} />}
       {landToBuy && <BuyLand game={game} plot={landToBuy} onClose={closeLand} />}
       {rivalPanel && <RivalDialog game={game} rivalId={rivalPanel.id} onClose={closeRival} />}
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}

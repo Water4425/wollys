@@ -4,7 +4,7 @@
 // customers walking around; those are not saved (closing time clears them anyway).
 
 import {
-  BANKRUPT_LIMIT, BASKETS, PARKING, SCAN_MINUTES, SELL_BACK, SKILL, SPACE, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
+  BANKRUPT_LIMIT, BASKETS, PARKING, SCAN_MINUTES, SELL_BACK, SKILL, BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, COSTS, DAYS_PER_WEEK, DAY_END, DAY_START,
   DELIVERY_MINUTES, DOOR_X, EMPLOYEES, EMPLOYEE_NAMES, FURNITURE, HOME_D, HOME_W, LAND, LOT_D, LOT_W, PLOT,
   FURNITURE_KEYS, GAME_MINUTES_PER_SECOND, HOUR_CURVE, LAST_ENTRY, MAX_APPEAL, PEAK_CUSTOMERS_PER_HOUR,
   QUEUE_PATIENCE, START_CASH, START_REPUTATION, STORE_START_W, STORE_Z0, THEFT, WALK_SPEED,
@@ -12,7 +12,6 @@ import {
 } from './catalog.js';
 import { rivalMethods } from './rivals.js';
 import { BAY_Z, trafficMethods } from './traffic.js';
-import { prisonMethods } from './prison.js';
 
 export const SAVE_VERSION = 4;
 const PLOTS_W = LOT_W / PLOT;
@@ -105,8 +104,6 @@ export function newState() {
     launcher: false,
     parking: 0, // parking spaces built along the curb
     lot: { w: LOT_W, d: LOT_D }, // the lot size this save was made for
-    prison: null, // {cells: [{level, door, window, prisoner}]} once built
-    spacePad: false,
   };
 }
 
@@ -153,6 +150,9 @@ function migrate(saved) {
     saved.goalsDone = (saved.goalsDone ?? []).map((g) => ({ expand1: 'land1', expand4: 'land12' }[g] ?? g));
     delete saved.expansions;
   }
+  // the prison and the space rockets are gone
+  delete saved.prison;
+  delete saved.spacePad;
   saved.width = LOT_W;
   saved.depth = LOT_D;
   saved.lot = { w: LOT_W, d: LOT_D };
@@ -189,7 +189,6 @@ export class Game {
     this.rt = {
       customers: [], queue: [], staff: [], nextCid: 1, alarms: {},
       rivalPeople: [], missiles: [], explosions: [], craters: [], cars: [], scans: {},
-      prisonPeople: [], rockets: [],
     };
     this.listeners = new Set();
     this.events = [];
@@ -1075,8 +1074,7 @@ export class Game {
 
   /** Chance that a new customer is a shoplifter. */
   theftChance() {
-    const fear = Math.max(SPACE.minTheft, 1 - SPACE.deterrent * (this.s.totals.toSpace ?? 0));
-    return (THEFT.base + THEFT.perPlot * this.plotsBought()) * fear;
+    return THEFT.base + THEFT.perPlot * this.plotsBought();
   }
 
   /** Is there a cashier at the main register? */
@@ -1124,7 +1122,6 @@ export class Game {
     this.updateStaff(dt);
     this.updateRivals(dt);
     this.updateTraffic(dt);
-    this.updatePrison(dt);
 
     if (this.arrivedPackages().length > before) this.notify('toast.delivered');
     if (this.s.minute >= DAY_END) this.endDay();
@@ -1383,10 +1380,6 @@ export class Game {
       case 'rivalLeave':
         this.updateRivalShopper(c, dt);
         break;
-      case 'arrested':
-      case 'escorted':
-        this.updateArrested(c, dt);
-        break;
       default:
         break;
     }
@@ -1494,10 +1487,10 @@ export class Game {
    */
   watchThief(c) {
     const s = this.s;
-    // the nearest guard on the floor (not one taking somebody to the prison)
+    // the nearest guard
     let guard = null;
     for (const st of this.rt.staff) {
-      if (st.role !== 'guard' || st.escort) continue;
+      if (st.role !== 'guard') continue;
       if (!guard || Math.hypot(st.x - c.x, st.z - c.z) < Math.hypot(guard.x - c.x, guard.z - c.z)) guard = st;
     }
     const lv = guard ? this.level(this.employee(guard.id)) - 1 : 0;
@@ -1533,8 +1526,7 @@ export class Game {
     this.notify('toast.caught', { name: guard.name, n: c.stolen.length });
     c.stolen = [];
     c.carrying = null;
-    // with a free prison cell the guard takes them there; otherwise they are sent away
-    if (!this.arrest(c, guard)) this.leave(c);
+    this.leave(c);
     this.dirty = true;
     return true;
   }
@@ -1673,8 +1665,7 @@ export class Game {
         continue;
       }
       if (st.role === 'guard') {
-        if (st.escort) this.updateEscort(st, sdt);
-        else this.patrol(st, sdt);
+        this.patrol(st, sdt);
         continue;
       }
       if (st.task?.phase === 'work') {
@@ -1806,8 +1797,6 @@ export class Game {
     const s = this.s;
     s.minute = DAY_END;
     // shops close: whoever is still inside puts their bear back and goes home
-    this.finishArrests();
-    this.prisonNight();
     for (const c of this.rt.customers) {
       if (c.state === 'steal') for (const color of c.stolen) s.inventory.bears[color]++;
       else for (const it of c.items ?? []) s.inventory.bears[it.color]++;
@@ -1887,4 +1876,4 @@ function center(c) {
   return { x: c.x + 0.5, z: c.z + 0.5 };
 }
 
-Object.assign(Game.prototype, rivalMethods, trafficMethods, prisonMethods);
+Object.assign(Game.prototype, rivalMethods, trafficMethods);

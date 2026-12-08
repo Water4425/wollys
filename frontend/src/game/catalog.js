@@ -131,8 +131,8 @@ export const BASKETS = { range: 3, take: 0.85, max: 5, counts: [0.25, 0.25, 0.2,
  * a morning.
  */
 export const RIVALS = {
-  firstDay: 5, chancePerDay: 0.2, max: 2, buildHours: 5,
-  share: 0.07, sharePerPlot: 0.015, maxShare: 0.15, growChance: 0.15,
+  firstDay: 5, chancePerDay: 0.2, max: 2, buildHours: 1.5,
+  share: 0.07, sharePerPlot: 0.015, maxShare: 0.15, growChance: 0.3,
   names: ['Fluffy Mart', 'Teddy Town', 'Bear Bazaar', 'Cuddle Corner', 'Plush Palace', 'Grizzly Goods'],
   colors: ['#3f7fbf', '#7a4fb0', '#2f9e6e', '#d1782a', '#b23a48', '#4a5560'],
 };
@@ -142,26 +142,6 @@ export const HIMARS = {
   launcherPrice: 25000, launchCost: 10000, rockets: 5, flightMinutes: 5, blastMinutes: 5, reputation: 4,
 };
 
-/**
- * The prison: built next to the lot with `firstCells` cells, more cost `cellPrice` (at most
- * `maxCells`). A guard who catches a shoplifter takes them there when a cell is free. Cell levels
- * 1–5 (better beds and security; `upgrade[i]` is the price of level i + 2) make escape less likely:
- * `escapePerHour[level - 1]`. An escape breaks the door or the window (repair costs below); a cell
- * with broken bars holds nobody. A guard on duty catches an escapee with chance `recatch` (+ skill).
- * Every prisoner costs `foodPerDay`.
- */
-export const PRISON = {
-  buildPrice: 8000, firstCells: 2, cellPrice: 1500, maxCells: 20,
-  upgrade: [1000, 2000, 3500, 5000], maxLevel: 5,
-  escapePerHour: [0.05, 0.03, 0.015, 0.007, 0.002],
-  repairDoor: 400, repairWindow: 250, recatch: 0.5, foodPerDay: 8,
-};
-
-/**
- * Space rockets, from a launch pad behind the prison: a prisoner goes up and is never seen again.
- * Every one sent up makes shoplifters `deterrent` less likely (down to `minTheft` of the usual).
- */
-export const SPACE = { padPrice: 10000, launchCost: 20000, deterrent: 0.03, minTheft: 0.5, flightMinutes: 7 };
 
 export const THEFT = {
   base: 0.05,

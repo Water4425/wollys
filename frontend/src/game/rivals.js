@@ -314,7 +314,7 @@ export const rivalMethods = {
     }
     for (const p of this.rt.rivalPeople ?? []) {
       if (p.path.length) {
-        this.move(p, dt);
+        this.move(p, dt * 1.6); // the owner hurries over to start building
         continue;
       }
       // at their store: walk to another spot on their land every few seconds (building / tidying)

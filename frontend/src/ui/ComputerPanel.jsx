@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../i18n.jsx';
 import {
   BEAR_BOXES, BEAR_COLORS, BEAR_KEYS, EMPLOYEES, FURNITURE, FURNITURE_KEYS, GOALS, LOANS, MARKETING, PARKING, PLOT,
-  PLUSH_KINDS, PRISON, SELL_BACK, plushKind,
+  PLUSH_KINDS, SELL_BACK, plushKind,
 } from '../game/catalog.js';
 import { weekday } from '../game/engine.js';
 import { PriceRow } from './ShelfPanel.jsx';
@@ -294,7 +294,7 @@ function GoalsTab({ game }) {
 const PLOT_ICON = { owned: '🏬', home: '🏠', buyable: '', rival: '🏪' };
 
 /** A map of the lot: click a plot next to the store to buy it. */
-function StoreTab({ game, onBuyLand, onPrison }) {
+function StoreTab({ game, onBuyLand }) {
   const { t, money } = useI18n();
   const price = game.landPrice();
   const cells = game.s.land.length * PLOT * PLOT;
@@ -324,18 +324,6 @@ function StoreTab({ game, onBuyLand, onPrison }) {
           🚗 {t('parking.buy', { price: money(PARKING.price) })}
         </button>
       ) : <p className="muted">{t('parking.full')}</p>}
-      <h3>🔒 {t('prison.title')}</h3>
-      {game.s.prison ? (
-        <p>{t('prison.summary', { n: game.prisoners(), cells: game.s.prison.cells.length })}{' '}
-          <button className="btn small" onClick={onPrison}>{t('prison.open')}</button></p>
-      ) : (
-        <>
-          <p className="muted">{t('prison.pitch')}</p>
-          <button className="btn" disabled={game.s.cash < PRISON.buildPrice || !game.isOpen} onClick={() => game.buildPrison()}>
-            🔒 {t('prison.build', { price: money(PRISON.buildPrice) })}
-          </button>
-        </>
-      )}
       <h3>🏪 {t('rival.title')}</h3>
       <RivalsPanel game={game} />
     </>
@@ -476,7 +464,7 @@ function FinanceTab({ game }) {
   );
 }
 
-export default function ComputerPanel({ game, onClose, onBuyLand, onPrison }) {
+export default function ComputerPanel({ game, onClose, onBuyLand }) {
   const { t, money } = useI18n();
   const [tab, setTab] = useState('bears');
   const Tab = {
@@ -495,7 +483,7 @@ export default function ComputerPanel({ game, onClose, onBuyLand, onPrison }) {
           </button>
         ))}
       </div>
-      <div className="tab-body"><Tab game={game} onBuyLand={onBuyLand} onPrison={onPrison} /></div>
+      <div className="tab-body"><Tab game={game} onBuyLand={onBuyLand} /></div>
     </Modal>
   );
 }

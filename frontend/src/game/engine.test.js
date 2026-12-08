@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, isHomePlot, FRONT } from './engine.js';
 import {
-  DAY_END, DAY_START, DELIVERY_MINUTES, BEAR_COLORS, PRISON, SPACE, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
+  DAY_END, DAY_START, DELIVERY_MINUTES, BEAR_COLORS, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
 } from './catalog.js';
 
 function seeded(seed = 1) {
@@ -736,122 +736,6 @@ test('saves from version 3 move onto the bigger lot', () => {
   assert.equal(g.s.rivals[0].door.z, 11 + dz);
 });
 
-function jailWithGuard(seed = 4) {
-  const g = new Game(null, { random: seeded(seed) });
-  g.s.cash = 100000;
-  g.s.reputation = 90;
-  g.hire('guard');
-  assert.ok(g.buildPrison());
-  g.s.inventory.furniture.checkpoint = 1;
-  g.place('checkpoint', g.layout.door.x, g.layout.door.z, 0);
-  g.theftChance = () => 1;
-  g.hire('cashier');
-  const f = g.place('shelf_small', 5, 20, 0);
-  g.s.inventory.bears.white = 200;
-  for (let i = 0; i < 4000 && g.prisoners() === 0; i++) {
-    if (i % 40 === 0) g.fillShelf(f.id, 'white');
-    g.tick(0.25);
-  }
-  g.theftChance = () => 0;
-  return g;
-}
-
-test('prison: the guard walks a caught shoplifter to a cell', () => {
-  const g = jailWithGuard();
-  assert.equal(g.prisoners(), 1);
-  assert.equal(g.s.totals.jailed, 1);
-  const cell = g.s.prison.cells.find((c) => c.prisoner);
-  assert.ok(cell.prisoner.name);
-});
-
-test('prison: cells, upgrades, release, food', () => {
-  const g = jailWithGuard();
-  const cash = g.s.cash;
-  assert.ok(g.addCell());
-  assert.equal(g.s.prison.cells.length, PRISON.firstCells + 1);
-  assert.ok(g.upgradeCell(0));
-  assert.equal(g.s.prison.cells[0].level, 2);
-  assert.equal(g.s.cash, cash - PRISON.cellPrice - PRISON.upgrade[0]);
-  const i = g.s.prison.cells.findIndex((c) => c.prisoner);
-  assert.ok(g.release(i));
-  assert.equal(g.prisoners(), 0);
-  assert.equal(g.rt.prisonPeople[0].kind, 'released');
-  // food every night
-  g.s.prison.cells[1].prisoner = { name: 'Mo', since: 1 };
-  const before = g.s.cash;
-  g.prisonNight(); // (endDay calls this)
-  assert.equal(g.s.ledger[0].key, 'ledger.prisonFood');
-  assert.equal(g.s.cash, before - PRISON.foodPerDay);
-});
-
-test('prison: escapes break the door or window; a broken cell holds nobody until repaired', () => {
-  const g = new Game(null, { random: seeded(9) });
-  g.s.cash = 100000;
-  assert.ok(g.buildPrison());
-  g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
-  g.escape(0);
-  const cell = g.s.prison.cells[0];
-  assert.ok(!cell.door || !cell.window, 'something is broken');
-  assert.equal(cell.prisoner, null);
-  assert.equal(g.cellFree(0), false, 'a broken cell takes nobody');
-  assert.equal(g.freeCell(), 1);
-  const part = cell.door ? 'window' : 'door';
-  assert.ok(g.repairCell(0, part));
-  assert.ok(g.cellFree(0));
-  // with no guard, the escapee gets away
-  runMinutes(g, 30);
-  assert.equal(g.rt.prisonPeople.length, 0);
-  assert.ok(g.events.some((e) => e.key === 'toast.escaped'));
-});
-
-test('prison: a guard catches an escapee and puts them in a cell with a whole door and window', () => {
-  const g = new Game(null, { random: () => 0.01 }); // every roll goes the guard's way
-  g.s.cash = 100000;
-  g.hire('guard');
-  assert.ok(g.buildPrison());
-  g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
-  g.escape(0);
-  assert.notEqual(g.rt.prisonPeople[0].caughtIn, null);
-  for (let i = 0; i < 400 && g.rt.prisonPeople.length; i++) g.tick(0.25);
-  assert.equal(g.s.prison.cells[0].prisoner, null, 'not back in the broken cell');
-  assert.equal(g.s.prison.cells[1].prisoner?.name, 'Mo');
-});
-
-test('prison: better cells are harder to escape from', () => {
-  assert.ok(PRISON.escapePerHour.every((p, i) => i === 0 || p < PRISON.escapePerHour[i - 1]));
-});
-
-test('space: a prisoner goes up in a rocket and is never seen again; thieves get scared', () => {
-  const g = new Game(null, { random: seeded(1) });
-  g.s.cash = 100000;
-  assert.ok(g.buildPrison());
-  g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
-  assert.equal(g.sendToSpace(0), false, 'no launch pad yet');
-  assert.ok(g.buySpacePad());
-  assert.equal(g.sendToSpace(0), false, 'no guard to take them');
-  g.hire('guard');
-  const theft = g.theftChance();
-  const cash = g.s.cash;
-  assert.ok(g.sendToSpace(0));
-  assert.equal(g.s.cash, cash - SPACE.launchCost);
-  assert.equal(g.prisoners(), 0);
-  const guard = g.rt.staff[0];
-  assert.equal(guard.escort.phase, 'fetch', 'the guard goes to get them');
-  assert.equal(g.rt.prisonPeople[0].stage, 'wait', 'the prisoner waits in the cell');
-  let followed = false;
-  for (let i = 0; i < 800 && !g.rt.rockets.length; i++) {
-    g.tick(0.25);
-    if (g.rt.prisonPeople[0]?.stage === 'follow') followed = true;
-  }
-  assert.ok(followed, 'walked behind the guard');
-  assert.equal(g.rt.rockets.length, 1, 'lift-off');
-  assert.equal(guard.escort?.phase, 'back', 'the guard heads back to the store');
-  assert.equal(g.s.totals.toSpace, 1);
-  assert.ok(g.theftChance() < theft);
-  runMinutes(g, SPACE.flightMinutes + 1);
-  assert.equal(g.rt.rockets.length, 0, 'gone');
-});
-
 test('advanceTime: runs the clock forward, skips the night, works while paused', () => {
   const g = new Game(null, { random: seeded(8) });
   g.paused = true;
@@ -872,24 +756,6 @@ test('advanceTime: runs the clock forward, skips the night, works while paused',
   assert.deepEqual([r.day, r.minute, r.closed], [3, DAY_START, false]);
   assert.equal(g.advanceTime(0), null);
   assert.equal(g.advanceTime('x'), null);
-});
-
-test('space: if the escorting guard is let go, the prisoner goes back in and the launch is refunded', () => {
-  const g = new Game(null, { random: seeded(1) });
-  g.s.cash = 100000;
-  g.buildPrison();
-  g.buySpacePad();
-  g.hire('guard');
-  g.s.prison.cells[0].prisoner = { name: 'Mo', since: 1 };
-  const cash = g.s.cash;
-  assert.ok(g.sendToSpace(0));
-  assert.equal(g.sendToSpace(0), false);
-  g.tick(0.25);
-  g.fire(g.s.employees[0].id);
-  g.tick(0.25);
-  assert.equal(g.s.prison.cells[0].prisoner?.name, 'Mo');
-  assert.equal(g.s.cash, cash);
-  assert.equal(g.rocketBusy(), false);
 });
 
 test('a new rival opens a little way from your store, where you can see it', () => {

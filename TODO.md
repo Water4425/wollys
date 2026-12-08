@@ -20,8 +20,6 @@
 
 ## Later (asked for, not started)
 
-- Remove the prison and the rockets (prison.js, PrisonPanel.jsx, the launch pad, the scene parts,
-  texts, tests, the README section; old saves keep `prison`/`spacePad` fields, so drop them on load).
 - advanceTime() freezes the game for a long time on big skips. It runs every tick synchronously on
   the main thread (0.5 game minute per step, the full simulation each step). Reread that code; ideas:
   run it in chunks with a progress note (setTimeout / requestAnimationFrame between chunks), bigger
@@ -31,8 +29,6 @@
   too strict, for example next to a wall or with other rotations.)
 - Doors that open and close:
   - store doors that open automatically when someone walks up;
-  - a prison building door and a door on every cell, opened by the guard while escorting a
-    prisoner in or out (to a cell, to the rocket) and shut again behind them.
 - Cheats `viewItemIDList()` (list every item with its id) and `addItemToInventory(id)`.
 - Self-scan checkout: costs more to place than a register and needs no cashier. Every now and then a
   customer needs security to take a look: a 10% chance, plus 10% for every Wolly in the purchase. While
