@@ -721,11 +721,11 @@ function Checkpoint() {
 }
 
 function Alarms({ game }) {
-  const minute = game.s.minute;
+  const minute = game.absMinute;
   return game.s.furniture.filter((f) => f.type === 'checkpoint').map((f) => {
-    const on = (game.rt.alarms[f.id] ?? 0) > minute;
+    const on = game.alarmOn(f.id);
     const blink = on && Math.floor(minute * 4) % 2 === 0;
-    const scanned = !on && (game.rt.scans[f.id] ?? 0) > minute; // green: scanned, all fine
+    const scanned = !on && game.scanOk(f.id); // green: scanned, all fine
     return (
       <mesh key={f.id} geometry={sphere} position={[f.x + 0.5, 1.33, f.z + 0.5]} scale={0.08}
         material={blink ? M.alarmOn : scanned ? M.scanOk : M.alarmOff} />

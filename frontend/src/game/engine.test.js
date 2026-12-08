@@ -884,3 +884,15 @@ test('a stocker on its way to a package turns around when you unpack it first', 
   runMinutes(g, 0.05);
   assert.notEqual(st.task?.kind, 'unpack', 'nothing left to carry');
 });
+
+test('a checkpoint alarm just before closing does not flash all of the next day', () => {
+  const g = new Game(null, { random: seeded() });
+  g.s.minute = DAY_END - 2;
+  g.rt.alarms[1] = g.absMinute + 6;
+  g.rt.scans[1] = g.absMinute + 1;
+  assert.ok(g.alarmOn(1));
+  g.s.day += 1;
+  g.s.minute = DAY_END - 4; // the next day, at a time of day before the alarm was set
+  assert.equal(g.alarmOn(1), false);
+  assert.equal(g.scanOk(1), false);
+});

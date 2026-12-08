@@ -243,6 +243,16 @@ export class Game {
     return (this.s.day - 1) * 1440 + this.s.minute;
   }
 
+  /** Whether checkpoint `id` is sounding its alarm (it flashes red). */
+  alarmOn(id) {
+    return (this.rt.alarms[id] ?? 0) > this.absMinute;
+  }
+
+  /** Whether checkpoint `id` just let a paying customer through (it shows green). */
+  scanOk(id) {
+    return (this.rt.scans[id] ?? 0) > this.absMinute;
+  }
+
   get isOpen() {
     return !this.s.summary && !this.s.gameOver;
   }
@@ -1475,7 +1485,7 @@ export class Game {
       if (Math.hypot(f.x + 0.5 - c.x, f.z + 0.5 - c.z) > 0.3) continue;
       c.scanned = [...(c.scanned ?? []), f.id];
       c.scanT = SCAN_MINUTES;
-      if (!c.stolen?.length) this.rt.scans[f.id] = this.s.minute + SCAN_MINUTES; // green: all fine
+      if (!c.stolen?.length) this.rt.scans[f.id] = this.absMinute + SCAN_MINUTES; // green: all fine
       return true;
     }
     return false;
@@ -1684,7 +1694,7 @@ export class Game {
         && Math.hypot(f.x + 0.5 - c.x, f.z + 0.5 - c.z) <= THEFT.checkpointRange);
       if (gate) {
         c.alarmed = true;
-        this.rt.alarms[gate.id] = s.minute + 6;
+        this.rt.alarms[gate.id] = this.absMinute + 6; // the game clock, not the time of day: a new day must not light it again
         if (guard) return this.catchThief(c, guard);
         if (this.random() < THEFT.alarmDrop) {
           for (const color of c.stolen) s.inventory.bears[color]++;
