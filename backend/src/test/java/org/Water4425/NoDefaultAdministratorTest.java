@@ -35,10 +35,15 @@ class NoDefaultAdministratorTest {
                         .content("{\"username\":\"Administrator\",\"password\":\"Admin-Pass-2026!\"}"))
                 .andExpect(status().isUnauthorized());
 
-        // an "Administrator" account from an older version keeps its rights
-        users.save(new User(User.ADMIN_NAME, "$2a$12$abcdefghijklmnopqrstuuJ7aWz7f2CkAm1vYb0gPDYBPaPg.Ztyq"));
+        // the name "Administrator" gives no rights: a normal player with that name stays a normal player,
+        // and WOLLY_ADMIN_PASSWORD does not touch their password
+        String hash = "$2a$12$abcdefghijklmnopqrstuuJ7aWz7f2CkAm1vYb0gPDYBPaPg.Ztyq";
+        users.save(new User(User.ADMIN_NAME, hash));
         auth.setUpAdministrator(null);
-        assertThat(users.findByUsernameKey(User.ADMIN_KEY).orElseThrow().isAdmin()).isTrue();
+        auth.setUpAdministrator("Some-admin-password");
+        User player = users.findByUsernameKey(User.ADMIN_KEY).orElseThrow();
+        assertThat(player.isAdmin()).isFalse();
+        assertThat(player.getPasswordHash()).isEqualTo(hash);
         users.deleteAll();
     }
 }

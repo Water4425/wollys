@@ -163,7 +163,8 @@ which hashes the passwords). Until an administrator exists, the server log says 
 
 **Optional: `WOLLY_ADMIN_PASSWORD`.** Starting with `WOLLY_ADMIN_PASSWORD='Choose-a-strong-1!' ./run.sh`
 creates an administrator named **Administrator** with that password, and resets its password at
-every start. An *Administrator* account from an older version keeps its administrator rights.
+every start. The name itself gives no rights: if a normal player is called Administrator, the
+variable is ignored (the log says so).
 
 **Inviting someone.** Log in as an administrator, open the account menu (top right) and choose
 **Administration**. Under *Invite links*, **Create invite link** gives a link like

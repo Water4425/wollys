@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api.js';
 import { useI18n } from '../i18n.jsx';
 import Modal from './Modal.jsx';
@@ -102,13 +102,14 @@ function Invites() {
       {invites && invites.length > 0 && (
         <table className="table">
           <thead>
-            <tr><th>{t('admin.created')}</th><th>{t('admin.expires')}</th><th>{t('admin.status')}</th><th /></tr>
+            <tr><th>{t('admin.id')}</th><th>{t('admin.created')}</th><th>{t('admin.expires')}</th><th>{t('admin.status')}</th><th /></tr>
           </thead>
           <tbody>
             {invites.map((i) => {
               const st = inviteStatus(i, t);
               return (
                 <tr key={i.id}>
+                  <td className="muted">#{i.id}</td>
                   <td>{when(i.createdAt)}</td>
                   <td>{when(i.expiresAt)}</td>
                   <td><span className={`status ${st.cls}`}>{st.text}</span></td>
@@ -136,19 +137,54 @@ function Invites() {
   );
 }
 
+/** Rename an account or give it a new password: a small form under the user's row. */
+function EditUser({ user, what, onDone, onCancel }) {
+  const { t } = useI18n();
+  const [value, setValue] = useState(what === 'rename' ? user.username : '');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (what === 'rename') await api.renameUser(user.id, value.trim());
+      else await api.setUserPassword(user.id, value);
+      onDone(t(what === 'rename' ? 'admin.renamed' : 'admin.passwordSet', { name: what === 'rename' ? value.trim() : user.username }));
+    } catch (err) {
+      setError(errorKey(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="row end" onSubmit={save}>
+      <label className="small-text" htmlFor={`edit-${user.id}`}>
+        {t(what === 'rename' ? 'admin.newUsername' : 'admin.newPassword', { name: user.username })}
+      </label>
+      <input id={`edit-${user.id}`} className="admin-edit" autoFocus value={value} autoComplete="off"
+        type={what === 'password' ? 'password' : 'text'} onChange={(e) => setValue(e.target.value)} />
+      <button className="btn primary small" type="submit" disabled={busy || !value}>{t('admin.save')}</button>
+      <button className="btn ghost small" type="button" onClick={onCancel}>{t('hud.confirmNo')}</button>
+      {error && <span className="neg small-text">{t(error)}</span>}
+    </form>
+  );
+}
+
 function Users({ me }) {
   const { t } = useI18n();
   const when = useDateTime();
   const [users, setUsers] = useState(null);
-  const [confirm, setConfirm] = useState(null);
+  const [confirm, setConfirm] = useState(null); // {id, what: 'delete' | 'reset'}
+  const [edit, setEdit] = useState(null); // {id, what: 'rename' | 'password'}
+  const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const load = useCallback(() => api.listUsers().then(setUsers, (e) => setError(errorKey(e))), []);
   useEffect(() => { load(); }, [load]);
 
-  // confirm: {id, what: 'delete' | 'reset'}
   const run = async (id, what) => {
     setConfirm(null);
     setError(null);
+    setNotice(null);
     try {
       if (what === 'reset') await api.resetProgress(id);
       else await api.deleteUser(id);
@@ -157,41 +193,75 @@ function Users({ me }) {
     }
     load();
   };
+  const ask = (u, what) => {
+    setNotice(null);
+    setError(null);
+    setEdit(null);
+    setConfirm({ id: u.id, what });
+  };
+  const startEdit = (u, what) => {
+    setNotice(null);
+    setError(null);
+    setConfirm(null);
+    setEdit({ id: u.id, what });
+  };
 
   return (
     <section>
       <h3>👥 {t('admin.users')}</h3>
       {error && <div className="error-box">{t(error)}</div>}
+      {notice && <p className="pos small-text">✔ {notice}</p>}
       {users && (
         <table className="table">
           <thead>
-            <tr><th>{t('auth.username')}</th><th>{t('admin.created')}</th><th>{t('admin.lastSaved')}</th><th /></tr>
+            <tr><th>{t('admin.id')}</th><th>{t('auth.username')}</th><th>{t('admin.created')}</th><th>{t('admin.lastSaved')}</th><th /></tr>
           </thead>
           <tbody>
             {users.map((u) => (
-              <tr key={u.id}>
-                <td><strong>{u.username}</strong>{u.admin && <span className="badge">{t('admin.adminBadge')}</span>}</td>
-                <td>{when(u.createdAt)}</td>
-                <td>{when(u.lastSaved)}</td>
-                <td className="num">
-                  {u.id !== me?.id && (confirm?.id === u.id ? (
-                    <span className="row end">
-                      <span className="small-text">
-                        {t(confirm.what === 'reset' ? 'admin.confirmReset' : 'admin.confirmDelete', { name: u.username })}
+              <Fragment key={u.id}>
+                <tr>
+                  <td className="muted">#{u.id}</td>
+                  <td>
+                    <strong>{u.username}</strong>
+                    {u.admin && <span className="badge">{t('admin.adminBadge')}</span>}
+                    {u.id === me?.id && <span className="muted small-text"> ({t('admin.you')})</span>}
+                  </td>
+                  <td>{when(u.createdAt)}</td>
+                  <td>{when(u.lastSaved)}</td>
+                  <td className="num">
+                    {confirm?.id === u.id ? (
+                      <span className="row end">
+                        <span className="small-text">
+                          {t(confirm.what === 'reset' ? 'admin.confirmReset' : 'admin.confirmDelete', { name: u.username })}
+                        </span>
+                        <button className="btn danger small" onClick={() => run(u.id, confirm.what)}>
+                          {t(confirm.what === 'reset' ? 'admin.reset' : 'admin.delete')}
+                        </button>
+                        <button className="btn ghost small" onClick={() => setConfirm(null)}>{t('hud.confirmNo')}</button>
                       </span>
-                      <button className="btn danger small" onClick={() => run(u.id, confirm.what)}>
-                        {t(confirm.what === 'reset' ? 'admin.reset' : 'admin.delete')}
-                      </button>
-                      <button className="btn ghost small" onClick={() => setConfirm(null)}>{t('hud.confirmNo')}</button>
-                    </span>
-                  ) : (
-                    <span className="row end">
-                      <button className="btn ghost small" onClick={() => setConfirm({ id: u.id, what: 'reset' })}>↺ {t('admin.reset')}</button>
-                      <button className="btn ghost small" onClick={() => setConfirm({ id: u.id, what: 'delete' })}>🗑️ {t('admin.delete')}</button>
-                    </span>
-                  ))}
-                </td>
-              </tr>
+                    ) : (
+                      <span className="row end">
+                        <button className="btn ghost small" onClick={() => startEdit(u, 'rename')}>✏️ {t('admin.rename')}</button>
+                        <button className="btn ghost small" onClick={() => startEdit(u, 'password')}>🔑 {t('admin.password')}</button>
+                        {u.id !== me?.id && (
+                          <button className="btn ghost small" onClick={() => ask(u, 'reset')}>↺ {t('admin.reset')}</button>
+                        )}
+                        {u.id !== me?.id && (
+                          <button className="btn ghost small" onClick={() => ask(u, 'delete')}>🗑️ {t('admin.delete')}</button>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+                {edit?.id === u.id && (
+                  <tr>
+                    <td colSpan={5}>
+                      <EditUser user={u} what={edit.what} onCancel={() => setEdit(null)}
+                        onDone={(msg) => { setEdit(null); setNotice(msg); load(); }} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -7,6 +7,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import jakarta.servlet.http.HttpServletRequest;
 import org.Water4425.auth.AuthInterceptor;
+import org.Water4425.auth.AuthService;
 import org.Water4425.auth.RememberMeService;
 import org.Water4425.auth.User;
 import org.Water4425.auth.UserRepository;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,9 +36,11 @@ public class AdminController {
     private final GameSaveRepository saves;
     private final ProgressResetRepository resets;
     private final RememberMeService rememberMe;
+    private final AuthService auth;
 
     public AdminController(InviteService invites, UserRepository users, GameSaveRepository saves, ProgressResetRepository resets,
-            RememberMeService rememberMe) {
+            RememberMeService rememberMe, AuthService auth) {
+        this.auth = auth;
         this.resets = resets;
         this.invites = invites;
         this.users = users;
@@ -44,6 +49,10 @@ public class AdminController {
     }
 
     public record InviteView(long id, Instant createdAt, Instant expiresAt, Instant usedAt, String usedBy) {}
+
+    public record RenameRequest(String username) {}
+
+    public record PasswordRequest(String password) {}
 
     public record UserRow(long id, String username, boolean admin, Instant createdAt, Instant lastSaved) {}
 
@@ -57,6 +66,27 @@ public class AdminController {
         return invites.recent().stream()
                 .map(i -> new InviteView(i.getId(), i.getCreatedAt(), i.getExpiresAt(), i.getUsedAt(), i.getUsedBy()))
                 .toList();
+    }
+
+    /** Renames an account. */
+    @PutMapping("/users/{id}/username")
+    public Map<String, Object> rename(@PathVariable long id, @RequestBody RenameRequest body) {
+        User user = auth.rename(id, body.username() == null ? null : body.username().trim());
+        return Map.of("ok", true, "username", user.getUsername());
+    }
+
+    /**
+     * Sets a new password. The account's other sessions and remember-me logins end; an administrator
+     * changing their own password stays logged in here.
+     */
+    @PutMapping("/users/{id}/password")
+    public Map<String, Object> setPassword(@PathVariable long id, @RequestBody PasswordRequest body, HttpServletRequest http) {
+        User user = auth.setPassword(id, body.password());
+        rememberMe.forgetUser(id);
+        if (user.getId().equals(AuthInterceptor.currentUserId(http))) {
+            http.getSession(false).setAttribute(AuthInterceptor.SESSION_PASSWORD, AuthInterceptor.passwordFingerprint(user));
+        }
+        return Map.of("ok", true);
     }
 
     /** Clears the invite history (used and expired invites); links that still work stay. */

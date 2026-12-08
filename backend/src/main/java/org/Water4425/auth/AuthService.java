@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AuthService.class);
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_.-]{3,24}");
 
     private final UserRepository users;
@@ -58,10 +59,47 @@ public class AuthService {
         return users.save(new User(username, encoder.encode(password), admin));
     }
 
-    private static void checkNewAccount(String username, String password) {
+    /** An administrator renames an account (any account; no name is special). */
+    @Transactional
+    public User rename(long id, String username) {
+        User user = existing(id);
+        checkUsername(username);
+        String key = username.toLowerCase(Locale.ROOT);
+        if (!key.equals(user.getUsernameKey()) && users.existsByUsernameKey(key)) {
+            throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN");
+        }
+        user.setUsername(username);
+        return user;
+    }
+
+    /** An administrator sets a new password for an account. */
+    @Transactional
+    public User setPassword(long id, String password) {
+        User user = existing(id);
+        checkPassword(password);
+        user.setPasswordHash(encoder.encode(password));
+        return user;
+    }
+
+    private User existing(long id) {
+        return users.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND"));
+    }
+
+    private static void checkUsername(String username) {
         if (username == null || !USERNAME.matcher(username).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_USERNAME");
         }
+    }
+
+    private static void checkPassword(String password) {
+        List<String> problems = PasswordPolicy.violations(password);
+        if (!problems.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", problems);
+        }
+    }
+
+    private static void checkNewAccount(String username, String password) {
+        checkUsername(username);
         List<String> problems = PasswordPolicy.violations(password);
         if (!problems.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", problems);
@@ -70,15 +108,19 @@ public class AuthService {
 
     /**
      * There is no administrator by default: make one with `run.sh --adduser ... --administrator=true`.
-     * Optionally, WOLLY_ADMIN_PASSWORD creates an "Administrator" account with that password (or resets
-     * its password at every start).
-     * An "Administrator" account from older versions, which was admin by its name, keeps its rights.
+     * Optionally, WOLLY_ADMIN_PASSWORD creates an administrator named "Administrator" with that password
+     * (or resets its password at every start). The name gives no rights by itself: a normal player who
+     * is called "Administrator" is left alone.
      */
     @Transactional
     public void setUpAdministrator(String configuredPassword) {
-        User existing = users.findByUsernameKey(User.ADMIN_KEY).orElse(null);
-        if (existing != null && !existing.isAdmin()) existing.setAdmin(true);
         if (configuredPassword == null) return;
+        User existing = users.findByUsernameKey(User.ADMIN_KEY).orElse(null);
+        if (existing != null && !existing.isAdmin()) {
+            LOG.warn("WOLLY_ADMIN_PASSWORD is ignored: the name \"{}\" belongs to a normal player. Rename them, "
+                    + "or make an administrator with run.sh --adduser.", existing.getUsername());
+            return;
+        }
         List<String> problems = PasswordPolicy.violations(configuredPassword);
         if (!problems.isEmpty()) {
             throw new IllegalStateException("WOLLY_ADMIN_PASSWORD is not usable (empty or over 72 bytes): " + problems);

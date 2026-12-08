@@ -33,7 +33,7 @@ public class User {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean admin;
 
-    /** The optional account made from WOLLY_ADMIN_PASSWORD (and, in older versions, always). */
+    /** The name of the optional administrator made from WOLLY_ADMIN_PASSWORD; it gives no rights by itself. */
     public static final String ADMIN_KEY = "administrator";
     public static final String ADMIN_NAME = "Administrator";
 
@@ -53,6 +53,11 @@ public class User {
 
     public Long getId() { return id; }
     public String getUsername() { return username; }
+    public String getUsernameKey() { return usernameKey; }
+    public void setUsername(String username) {
+        this.username = username;
+        this.usernameKey = username.toLowerCase(java.util.Locale.ROOT);
+    }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public Instant getCreatedAt() { return createdAt; }

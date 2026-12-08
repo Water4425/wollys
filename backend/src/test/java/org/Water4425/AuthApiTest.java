@@ -304,4 +304,47 @@ class AuthApiTest {
                 .andExpect(jsonPath("$.length()").value(1));
         registerWith("wim", open).andExpect(status().isOk()); // the link that still worked still works
     }
+
+    private org.springframework.test.web.servlet.ResultActions putJson(String url, MockHttpSession session, String json) throws Exception {
+        return mvc.perform(put(url).session(session).header("X-Wolly", "1").contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    @Test
+    void theAdministratorCanRenameAccountsAndSetPasswords() throws Exception {
+        MockHttpSession player = register("xena");
+        MockHttpSession admin = admin();
+        Long id = jdbc.queryForObject("SELECT id FROM users WHERE username = 'xena'", Long.class);
+        Long adminId = jdbc.queryForObject("SELECT id FROM users WHERE username = 'Administrator'", Long.class);
+
+        putJson("/api/admin/users/" + id + "/username", player, "{\"username\":\"hacker\"}").andExpect(status().isForbidden());
+        putJson("/api/admin/users/" + id + "/username", admin, "{\"username\":\"x\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("INVALID_USERNAME"));
+        // "Administrator" is a name like any other: the admin account can be renamed, and the name reused
+        putJson("/api/admin/users/" + adminId + "/username", admin, "{\"username\":\"Boss2\"}").andExpect(status().isOk());
+        putJson("/api/admin/users/" + id + "/username", admin, "{\"username\":\"Administrator\"}").andExpect(status().isOk());
+        mvc.perform(get("/api/admin/users").session(player)).andExpect(status().isForbidden()); // no rights from the name
+        putJson("/api/admin/users/" + id + "/username", admin, "{\"username\":\"Xena\"}").andExpect(status().isOk());
+        putJson("/api/admin/users/" + adminId + "/username", admin, "{\"username\":\"Administrator\"}").andExpect(status().isOk());
+        register("yara");
+        putJson("/api/admin/users/" + id + "/username", admin, "{\"username\":\"Yara\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("USERNAME_TAKEN"));
+        putJson("/api/admin/users/" + id + "/username", admin, "{\"username\":\"Xena2\"}").andExpect(status().isOk());
+        putJson("/api/admin/users/999999/username", admin, "{\"username\":\"nobody\"}").andExpect(status().isNotFound());
+        // the player is still logged in after a rename, under the new name
+        mvc.perform(get("/api/auth/me").session(player)).andExpect(jsonPath("$.username").value("Xena2"));
+
+        putJson("/api/admin/users/" + id + "/password", admin, "{\"password\":\"\"}")
+                .andExpect(jsonPath("$.error").value("WEAK_PASSWORD"));
+        putJson("/api/admin/users/" + id + "/password", admin, "{\"password\":\"new-secret\"}").andExpect(status().isOk());
+        // the player's open session ends; the old password no longer works, the new one does
+        mvc.perform(get("/api/game/save").session(player)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").header("X-Wolly", "1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"Xena2\",\"password\":\"" + PASSWORD + "\"}")).andExpect(status().isUnauthorized());
+        MockHttpSession again = login("xena2", "new-secret");
+        mvc.perform(get("/api/game/save").session(again)).andExpect(status().is2xxSuccessful());
+
+        // an administrator changing their own password stays logged in
+        putJson("/api/admin/users/" + adminId + "/password", admin, "{\"password\":\"Admin-Pass-2026!\"}").andExpect(status().isOk());
+        mvc.perform(get("/api/admin/users").session(admin)).andExpect(status().isOk());
+    }
 }

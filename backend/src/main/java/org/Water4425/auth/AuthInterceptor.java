@@ -21,6 +21,8 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
     public static final String SESSION_USER_ID = "wolly.userId";
+    /** Which password the session logged in with: a new password (set by an administrator) ends it. */
+    public static final String SESSION_PASSWORD = "wolly.password";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
     private final UserRepository users;
@@ -46,7 +48,11 @@ public class AuthInterceptor implements HandlerInterceptor {
         Long userId = currentUserId(request);
         // the account may have been deleted by the Administrator since this session started
         User user = userId == null ? null : users.findById(userId).orElse(null);
-        if (user == null) {
+        HttpSession current = request.getSession(false);
+        String password = user == null ? null : passwordFingerprint(user);
+        Object seen = current == null ? null : current.getAttribute(SESSION_PASSWORD);
+        if (current != null && password != null && seen == null) current.setAttribute(SESSION_PASSWORD, password);
+        if (user == null || (seen != null && !seen.equals(password))) {
             HttpSession session = request.getSession(false);
             if (session != null) session.invalidate();
             rememberMe.forget(request, response);
@@ -56,6 +62,17 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new ApiException(HttpStatus.FORBIDDEN, "ADMIN_ONLY");
         }
         return true;
+    }
+
+    /** A short fingerprint of the account's password hash (never the hash itself). */
+    public static String passwordFingerprint(User user) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(user.getPasswordHash().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(d, 0, 12);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public static Long currentUserId(HttpServletRequest request) {

@@ -67,4 +67,6 @@ export const api = {
   listUsers: () => request('GET', '/api/admin/users'),
   deleteUser: (id) => request('DELETE', `/api/admin/users/${id}`),
   resetProgress: (id) => request('DELETE', `/api/admin/users/${id}/save`),
+  renameUser: (id, username) => request('PUT', `/api/admin/users/${id}/username`, { username }),
+  setUserPassword: (id, password) => request('PUT', `/api/admin/users/${id}/password`, { password }),
 };

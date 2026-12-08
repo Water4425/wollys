@@ -386,6 +386,15 @@ const en = {
   'err.RESET': 'Your progress was reset by an administrator. Reload the page.',
   'admin.clearHistory': 'Clear history',
   'admin.confirmClearHistory': 'Remove all used and expired invite links? Links that still work stay.',
+  'admin.id': 'ID',
+  'admin.you': 'you',
+  'admin.rename': 'Rename',
+  'admin.password': 'Password',
+  'admin.save': 'Save',
+  'admin.newUsername': 'New username for {name}:',
+  'admin.newPassword': 'New password for {name}:',
+  'admin.renamed': 'Renamed to {name}.',
+  'admin.passwordSet': 'New password set for {name}. They are logged out everywhere.',
 };
 
 const nl = {
@@ -774,6 +783,15 @@ const nl = {
   'err.RESET': 'Je voortgang is gereset door een beheerder. Herlaad de pagina.',
   'admin.clearHistory': 'Geschiedenis wissen',
   'admin.confirmClearHistory': 'Alle gebruikte en verlopen uitnodigingslinks verwijderen? Links die nog werken blijven.',
+  'admin.id': 'ID',
+  'admin.you': 'jij',
+  'admin.rename': 'Hernoemen',
+  'admin.password': 'Wachtwoord',
+  'admin.save': 'Opslaan',
+  'admin.newUsername': 'Nieuwe gebruikersnaam voor {name}:',
+  'admin.newPassword': 'Nieuw wachtwoord voor {name}:',
+  'admin.renamed': 'Hernoemd naar {name}.',
+  'admin.passwordSet': 'Nieuw wachtwoord ingesteld voor {name}. Diegene is overal uitgelogd.',
 };
 
 const ru = {
@@ -1156,6 +1174,15 @@ const ru = {
   'err.RESET': 'Администратор сбросил ваш прогресс. Перезагрузите страницу.',
   'admin.clearHistory': 'Очистить историю',
   'admin.confirmClearHistory': 'Удалить все использованные и просроченные ссылки-приглашения? Действующие ссылки останутся.',
+  'admin.id': 'ID',
+  'admin.you': 'вы',
+  'admin.rename': 'Переименовать',
+  'admin.password': 'Пароль',
+  'admin.save': 'Сохранить',
+  'admin.newUsername': 'Новое имя для {name}:',
+  'admin.newPassword': 'Новый пароль для {name}:',
+  'admin.renamed': 'Переименовано в {name}.',
+  'admin.passwordSet': 'Новый пароль для {name} установлен. Все его сеансы завершены.',
 };
 
 export const DICTS = { en, nl, ru };
