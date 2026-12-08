@@ -4,6 +4,16 @@ import { BEAR_COLORS, BEAR_KEYS, FURNITURE, SELL_BACK } from '../game/catalog.js
 import Modal from './Modal.jsx';
 import { FURNITURE_ICON, Swatch } from './StockBar.jsx';
 
+/** The main register (it is part of the store, not furniture): who works there. */
+export function MainRegisterPanel({ game, onClose }) {
+  const { t } = useI18n();
+  return (
+    <Modal title={`🛒 ${t('scene.register')}`} onClose={onClose} className="shelf">
+      <RegisterStaff game={game} f={{ id: 'main' }} />
+    </Modal>
+  );
+}
+
 /** Which cashier works at this register. */
 function RegisterStaff({ game, f }) {
   const { t } = useI18n();

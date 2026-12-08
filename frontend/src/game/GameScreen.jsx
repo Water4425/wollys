@@ -8,7 +8,7 @@ import StockBar from '../ui/StockBar.jsx';
 import Banners from '../ui/Banners.jsx';
 import Toasts from '../ui/Toasts.jsx';
 import ComputerPanel from '../ui/ComputerPanel.jsx';
-import ShelfPanel from '../ui/ShelfPanel.jsx';
+import ShelfPanel, { MainRegisterPanel } from '../ui/ShelfPanel.jsx';
 import { BuyLand, DaySummary, GameOver, Help, RivalDialog } from '../ui/Dialogs.jsx';
 import AdminPanel from '../ui/AdminPanel.jsx';
 import { weekday } from './engine.js';
@@ -236,6 +236,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
 
   const openFurniture = useCallback((id) => setPanel({ kind: 'shelf', id }), []);
   const openComputer = useCallback(() => setPanel({ kind: 'computer' }), []);
+  const openRegister = useCallback(() => setPanel({ kind: 'register' }), []);
 
   const startPlacing = (type) => {
     setPanel(null);
@@ -280,12 +281,13 @@ function GameView({ game, user, onLogout, onNewGame }) {
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
           onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} onBuyLand={setLandToBuy}
-          onRival={openRival} />
+          onRival={openRival} onOpenRegister={openRegister} />
         <Banners game={game} placing={placing} onCancelPlacing={() => setPlacing(null)} />
         <Toasts game={game} version={version} />
       </main>
       <StockBar game={game} placing={placing} onPlace={startPlacing} />
 
+      {panel?.kind === 'register' && <MainRegisterPanel game={game} onClose={closePanel} />}
       {panel?.kind === 'computer' && <ComputerPanel game={game} onClose={closePanel} onBuyLand={setLandToBuy} />}
       {landToBuy && <BuyLand game={game} plot={landToBuy} onClose={closeLand} />}
       {rivalPanel && <RivalDialog game={game} rivalId={rivalPanel.id} onClose={closeRival} />}

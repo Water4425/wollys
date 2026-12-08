@@ -842,3 +842,23 @@ test('buying an area of land in one go, joined to the store', () => {
   assert.equal(g.s.land.length, before + offer.plots.length);
   assert.equal(g.landOfferMany(area), null, 'nothing left to buy there');
 });
+
+test('queues only stand on free floor, also when a shelf blocks the straight line', () => {
+  const g = new Game(null);
+  g.s.cash = 1e5;
+  g.s.inventory.furniture.register = 1;
+  g.s.inventory.furniture.shelf_large = 1;
+  const reg = g.place('register', 6, 18, 0); // queue towards +z
+  assert.ok(reg);
+  assert.ok(g.place('shelf_large', 5, 20, 1), 'a shelf two cells in front of it');
+  const width = g.s.width;
+  for (const r of g.registers()) {
+    const grid = g.blockedGrid();
+    for (let i = 0; i < 8; i++) {
+      const p = g.queueSpot(i, r);
+      const x = Math.floor(p.x);
+      const z = Math.floor(p.z);
+      assert.ok(g.ownsCell(x, z) && !grid[z * width + x], `${r.id} spot ${i} at ${x},${z} is free floor`);
+    }
+  }
+});

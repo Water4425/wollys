@@ -21,6 +21,9 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** advanceTime() runs at most this many minutes (30 days) at a time. */
 const ADVANCE_MAX = 30 * 24 * 60;
 
+/** How many cells a register's queue can take; more customers wait on the last one. */
+const QUEUE_CELLS = 6;
+
 export const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
 
 /** Index i with probability weights[i] (weights add up to 1), for a random number r in [0, 1). */
@@ -855,14 +858,49 @@ export class Game {
     return true;
   }
 
+  /**
+   * The cells the queue of register `reg` stands on, first in line first: straight out from the
+   * front of the register while the floor is free, then winding into the nearest free cells (never
+   * into shelves, walls or another register's queue). At most QUEUE_CELLS.
+   */
+  queueCells(reg) {
+    const width = this.s.width;
+    const grid = this.blockedGrid();
+    const others = new Set();
+    for (const r of this.registers()) {
+      if (r.id !== reg.id) for (const c of r.lane) others.add(c.z * width + c.x);
+    }
+    const free = (x, z) => this.ownsCell(x, z) && !grid[z * width + x] && !others.has(z * width + x);
+    const cells = [reg.front];
+    const used = new Set([reg.front.z * width + reg.front.x]);
+    let cur = reg.front;
+    while (cells.length < QUEUE_CELLS) {
+      const next = { x: cur.x + reg.dir.x, z: cur.z + reg.dir.z };
+      if (!free(next.x, next.z)) break;
+      cells.push(next);
+      used.add(next.z * width + next.x);
+      cur = next;
+    }
+    // no room to go straight on: the nearest free cells from the end of the line
+    const todo = [cur];
+    for (let i = 0; i < todo.length && cells.length < QUEUE_CELLS; i++) {
+      for (const [dx, dz] of [[reg.dir.x, reg.dir.z], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = { x: todo[i].x + dx, z: todo[i].z + dz };
+        const k = n.z * width + n.x;
+        if (used.has(k) || !free(n.x, n.z)) continue;
+        used.add(k);
+        cells.push(n);
+        todo.push(n);
+        if (cells.length >= QUEUE_CELLS) break;
+      }
+    }
+    return cells;
+  }
+
   /** Where a customer of register `reg` stands when `i` people are in front of them. */
   queueSpot(i, reg = this.register('main')) {
-    if (reg.id === 'main') {
-      const L = this.layout;
-      return { x: L.checkout.x + 0.5, z: L.checkout.z + 0.5 - Math.min(i, 4) * 0.8 };
-    }
-    const k = Math.min(i, 4) * 0.8;
-    return { x: reg.front.x + 0.5 + reg.dir.x * k, z: reg.front.z + 0.5 + reg.dir.z * k };
+    const cells = this.queueCells(reg);
+    return center(cells[Math.min(i, cells.length - 1)]);
   }
 
   queueIndex(c) {
@@ -1216,9 +1254,12 @@ export class Game {
     return true;
   }
 
-  /** The player serves the customer at the register. */
-  serveCustomer() {
-    const c = this.waitingCustomer();
+  /** The player serves the customer waiting at register `regId` (any register when not given). */
+  serveCustomer(regId = null) {
+    const c = regId === null
+      ? this.waitingCustomer()
+      : this.rt.queue.find((q) => q.state === 'queue' && q.arrived && this.queueIndex(q) === 0
+        && (q.reg ?? 'main') === regId && !this.cashierAt(regId)) ?? null;
     if (!c) return false;
     c.state = 'pay';
     c.timer = 0.5;
@@ -1465,7 +1506,7 @@ export class Game {
         const idx = this.queueIndex(c);
         if (!c.path.length) {
           const spot = this.queueSpot(idx, reg);
-          if (Math.hypot(spot.x - c.x, spot.z - c.z) > 0.05) c.path = [spot];
+          if (Math.hypot(spot.x - c.x, spot.z - c.z) > 0.05) this.routeToQueue(c);
         }
         c.arrived = this.move(c, dt) && idx === 0;
         if (c.arrived) c.heading = reg.face; // face the register
@@ -1695,11 +1736,12 @@ export class Game {
     const reg = this.register(c.reg) ?? this.register('main');
     c.reg = reg.id;
     const idx = this.queueIndex(c);
-    const spot = this.queueSpot(idx, reg);
-    const lane = reg.lane;
-    const laneCell = lane[Math.min(idx, lane.length - 1)];
-    const path = this.findPath({ x: c.x, z: c.z }, (x, z) => x === laneCell.x && z === laneCell.z) ?? [];
-    c.path = [...path.map(center), spot];
+    const cells = this.queueCells(reg);
+    const cell = cells[Math.min(idx, cells.length - 1)];
+    // walk there around shelves; the queue cells may be in a shelf-free corridor only reachable that way
+    const grid = this.blockedGrid();
+    const path = this.findPath({ x: c.x, z: c.z }, (x, z) => x === cell.x && z === cell.z, grid) ?? [];
+    c.path = [...path.map(center), center(cell)];
   }
 
   completeSale(c) {

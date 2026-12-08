@@ -519,7 +519,8 @@ function Home({ onOpenComputer, label, computerLabel }) {
 
 // ---------- register and packages ----------
 
-function Register({ game, waiting, hasCashier, label, serveLabel }) {
+/** The main register. Click: serve the customer waiting there, or else choose who works there. */
+function Register({ game, waiting, label, serveLabel, onOpen }) {
   const { x, z } = game.layout.register;
   return (
     <group
@@ -527,16 +528,16 @@ function Register({ game, waiting, hasCashier, label, serveLabel }) {
       onClick={(e) => {
         if (!isClick(e)) return;
         e.stopPropagation();
-        game.serveCustomer();
+        if (!game.serveCustomer('main')) onOpen();
       }}
-      onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { document.body.style.cursor = ''; }}
     >
       <Box material={M.counter} position={[0.1, 0.45, 0]} scale={[0.6, 0.9, 0.95]} />
       <Box material={M.wood} position={[0.1, 0.92, 0]} scale={[0.7, 0.05, 1]} />
       <Box material={M.metal} position={[0.15, 1.05, 0.1]} scale={[0.35, 0.2, 0.35]} />
       <Box material={M.screen} position={[0.15, 1.25, -0.05]} scale={[0.25, 0.16, 0.03]} rotation={[0, Math.PI / 2, 0]} />
-      {waiting && !hasCashier
+      {waiting
         ? <Label text={`❗ ${serveLabel}`} position={[0, 1.8, 0]} height={0.5} bg="#e05780" fg="#ffffff" bounce />
         : <Label text={`🛒 ${label}`} position={[0, 1.6, 0]} height={0.36} />}
     </group>
@@ -675,7 +676,7 @@ function RegisterSigns({ game, serveLabel, checkLabel }) {
     </group>
   );
   return game.s.furniture.map((f) => {
-    if (f.type === 'register' && game.waitingAt(f.id)) return sign(f, `❗ ${serveLabel}`, () => game.serveCustomer());
+    if (f.type === 'register' && game.waitingAt(f.id)) return sign(f, `❗ ${serveLabel}`, () => game.serveCustomer(f.id));
     if (f.type === 'selfcheckout' && game.checkWaitingAt(f.id)) return sign(f, `🛡️ ${checkLabel}`, () => game.playerCheck(f.id));
     return null;
   });
@@ -1257,7 +1258,7 @@ function Ticker({ game }) {
   return null;
 }
 
-export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer, onBuyLand, onRival }) {
+export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, onOpenComputer, onBuyLand, onRival, onOpenRegister }) {
   const raining = game.s.event?.key === 'rain';
   const { width, depth } = game.s;
   const [hoverCell, setHoverCell] = useState(null);
@@ -1271,7 +1272,6 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
     else setLandHover(null);
   }, [placing]);
   const packages = game.arrivedPackages();
-  const waiting = game.customerWaiting();
   // look at the starting store; the rest of the lot is a scroll or a drag away
   const target = useMemo(() => [STORE_START_W / 2 + 2, 0, LOT_D - 1], []);
   const landKey = game.s.land.length;
@@ -1318,7 +1318,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
       <group position={[0, 0, STORE_Z0]}>
         <Home onOpenComputer={onOpenComputer} label={t('scene.home')} computerLabel={t('scene.computer')} />
       </group>
-      <Register game={game} waiting={waiting} hasCashier={game.hasCashier()} label={t('scene.register')} serveLabel={t('scene.serve')} />
+      <Register game={game} waiting={game.waitingAt('main')} label={t('scene.register')} serveLabel={t('scene.serve')} onOpen={onOpenRegister} />
       <Packages game={game} packages={packages} label={t('scene.package')} />
 
       {game.s.furniture.map((f) => (
