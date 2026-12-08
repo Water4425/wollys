@@ -11,7 +11,8 @@ Beyond buying and selling there is more to manage:
 - **Special orders**: customers ask for a batch of bears by a deadline and pay a premium.
 - **Land**: the store stands on a big lot of 2 × 2 m plots. Click any grass on it (or a plot in the
   computer's Store tab) and confirm to buy it; land that does not touch the store comes with the
-  plots that connect it. The store grows in any shape and the walls follow the land you own.
+  plots that connect it. Hold Shift and drag over the grass to buy a whole area in one go. The
+  store grows in any shape and the walls follow the land you own.
 - **Shopping baskets**: a basket stand by the entrance. Most customers take a basket and then buy
   up to five bears instead of one.
 - **Rival stores**: from day 5 computer players may build their own bear store on land you do not

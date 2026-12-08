@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { DOOR_X, FURNITURE, LOT_D, LOT_W, PLOT, RIVALS, STORE_START_W, STORE_Z0 } from './catalog.js';
@@ -189,9 +189,33 @@ function useFloorTexture(game, width, depth, landKey) {
  * The lot. While placing furniture it reports the cell under the pointer; otherwise pointing at
  * grass that is for sale highlights it, and a click offers to buy it.
  */
-function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLandHover, onBuyLand }) {
+/** Every plot in the rectangle between plots a and b. */
+function plotsBetween(a, b) {
+  const out = [];
+  for (let px = Math.min(a.px, b.px); px <= Math.max(a.px, b.px); px++) {
+    for (let pz = Math.min(a.pz, b.pz); pz <= Math.max(a.pz, b.pz); pz++) out.push({ px, pz });
+  }
+  return out;
+}
+
+function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLandHover, onBuyLand, onArea }) {
   const tex = useFloorTexture(game, width, depth, landKey);
   useEffect(() => () => tex.dispose(), [tex]);
+  // Shift + drag over the lot: select an area of land to buy in one go
+  const controls = useThree((st) => st.controls);
+  const area = useRef(null);
+  useEffect(() => {
+    const up = () => {
+      const r = area.current;
+      if (!r) return;
+      area.current = null;
+      if (controls) controls.enabled = true;
+      onArea(null);
+      onBuyLand({ area: plotsBetween(r.a, r.b) });
+    };
+    window.addEventListener('pointerup', up);
+    return () => window.removeEventListener('pointerup', up);
+  }, [controls, onArea, onBuyLand]);
   const cellOf = (e) => ({ x: Math.floor(e.point.x), z: Math.floor(e.point.z) });
   const landAt = (e) => {
     const p = game.plotAt(e.point.x, e.point.z);
@@ -202,7 +226,23 @@ function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLan
       rotation={[-Math.PI / 2, 0, 0]}
       position={[width / 2, 0.001, depth / 2]}
       receiveShadow
+      onPointerDown={(e) => {
+        if (placing || !e.shiftKey || e.button !== 0) return;
+        e.stopPropagation();
+        const p = game.plotAt(e.point.x, e.point.z);
+        area.current = { a: p, b: p };
+        if (controls) controls.enabled = false; // the drag selects land instead of turning the view
+        onArea(area.current);
+      }}
       onPointerMove={(e) => {
+        if (area.current) {
+          const p = game.plotAt(e.point.x, e.point.z);
+          if (p.px !== area.current.b.px || p.pz !== area.current.b.pz) {
+            area.current = { a: area.current.a, b: p };
+            onArea(area.current);
+          }
+          return;
+        }
         if (placing) {
           onHover(cellOf(e));
           return;
@@ -217,7 +257,7 @@ function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLan
         document.body.style.cursor = '';
       }}
       onClick={(e) => {
-        if (!isClick(e)) return;
+        if (!isClick(e) || e.shiftKey) return; // a Shift-click is an area of one plot (see above)
         if (placing) {
           onPlaceAt(cellOf(e));
           return;
@@ -235,8 +275,10 @@ function Floor({ game, width, depth, landKey, placing, onHover, onPlaceAt, onLan
 }
 
 /** The plots a click would buy: green when you can pay for them, red when not. */
-function LandHover({ game, plot }) {
-  const offer = plot ? game.landOffer(plot.px, plot.pz) : null;
+/** Highlights the land a click (plot) or a Shift-drag (area: a list of plots) would buy. */
+function LandHover({ game, plot, area }) {
+  const list = area ?? (plot ? [plot] : null);
+  const offer = list ? game.landOfferMany(list) : null;
   if (!offer) return null;
   const material = offer.cost <= game.s.cash ? M.landOk : M.landNo;
   return offer.plots.map((p) => (
@@ -1220,6 +1262,7 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
   const { width, depth } = game.s;
   const [hoverCell, setHoverCell] = useState(null);
   const [landHover, setLandHover] = useState(null);
+  const [landArea, setLandArea] = useState(null); // {a, b}: Shift-dragging over the lot
   const setLandHoverIfNew = useCallback((p) => {
     setLandHover((old) => (old?.px === p?.px && old?.pz === p?.pz ? old : p));
   }, []);
@@ -1268,8 +1311,8 @@ export default function Scene({ game, t, placing, onPlaceAt, onOpenFurniture, on
 
       <Outside width={width} depth={depth} />
       <Floor game={game} width={width} depth={depth} landKey={landKey} placing={!!placing} onHover={setHoverCell}
-        onPlaceAt={onPlaceAt} onLandHover={setLandHoverIfNew} onBuyLand={onBuyLand} />
-      {!placing && <LandHover game={game} plot={landHover} />}
+        onPlaceAt={onPlaceAt} onLandHover={setLandHoverIfNew} onBuyLand={onBuyLand} onArea={setLandArea} />
+      {!placing && <LandHover game={game} plot={landHover} area={landArea && plotsBetween(landArea.a, landArea.b)} />}
       <Walls game={game} width={width} depth={depth} landKey={landKey} />
       <StoreSign text={t('scene.sign')} game={game} depth={depth} landKey={landKey} />
       <group position={[0, 0, STORE_Z0]}>

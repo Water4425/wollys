@@ -828,3 +828,17 @@ test('item cheats: a numbered list, and adding by number or key', () => {
   assert.equal(g.addItem('nope'), null);
   assert.equal(g.addItem(1, 0), null);
 });
+
+test('buying an area of land in one go, joined to the store', () => {
+  const g = new Game(null);
+  g.s.cash = 1e6;
+  const area = [];
+  for (let px = 12; px <= 14; px++) for (let pz = 8; pz <= 10; pz++) area.push({ px, pz });
+  const offer = g.landOfferMany(area);
+  assert.ok(offer.plots.length >= 9, 'the whole area, plus plots joining it to the store');
+  for (const p of area) assert.ok(offer.plots.some((q) => q.px === p.px && q.pz === p.pz));
+  const before = g.s.land.length;
+  assert.ok(g.buyLandMany(area));
+  assert.equal(g.s.land.length, before + offer.plots.length);
+  assert.equal(g.landOfferMany(area), null, 'nothing left to buy there');
+});

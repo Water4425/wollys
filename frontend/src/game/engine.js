@@ -321,30 +321,50 @@ export class Game {
    * (never through the home), and what they cost together. Null when it cannot be bought.
    */
   landOffer(px, pz) {
-    if (this.plotStatus(px, pz) !== 'buyable') return null;
-    // breadth-first search from the plot to the nearest land you own
-    const prev = new Map([[plotId(px, pz), null]]);
-    const todo = [[px, pz]];
-    let reached = null;
-    for (let i = 0; i < todo.length && !reached; i++) {
-      const [x, z] = todo[i];
-      for (const [dx, dz] of DIRS) {
-        const nx = x + dx;
-        const nz = z + dz;
-        const status = this.plotStatus(nx, nz);
-        const id = plotId(nx, nz);
-        if (status === 'outside' || status === 'home' || status === 'rival' || prev.has(id)) continue;
-        prev.set(id, plotId(x, z));
-        if (status === 'owned') {
-          reached = plotId(x, z);
-          break;
+    return this.landOfferMany([{ px, pz }]);
+  }
+
+  /**
+   * One offer for several plots (an area dragged over the grass): every buyable plot in the list,
+   * each joined to the store, or to plots already in the offer, by the fewest plots in between.
+   * Null when none of them can be bought.
+   */
+  landOfferMany(list) {
+    const planned = new Set();
+    const isMine = (id) => planned.has(id) || this.s.land.includes(id);
+    const targets = list.filter((p) => this.plotStatus(p.px, p.pz) === 'buyable');
+    if (!targets.length) return null;
+    // the plots nearest to the store first, so the rest can join onto them
+    const dist = (p) => Math.min(...this.s.land.map((id) => Math.abs(id % PLOTS_W - p.px) + Math.abs(Math.floor(id / PLOTS_W) - p.pz)));
+    targets.sort((m, n) => dist(m) - dist(n));
+    for (const t of targets) {
+      const start = plotId(t.px, t.pz);
+      if (planned.has(start)) continue;
+      // breadth-first search from the plot to the nearest land that is (or will be) yours
+      const prev = new Map([[start, null]]);
+      const todo = [[t.px, t.pz]];
+      let reached = null;
+      for (let i = 0; i < todo.length && reached === null; i++) {
+        const [x, z] = todo[i];
+        for (const [dx, dz] of DIRS) {
+          const nx = x + dx;
+          const nz = z + dz;
+          const id = plotId(nx, nz);
+          if (nx < 0 || nz < 0 || nx >= PLOTS_W || nz >= PLOTS_D || prev.has(id)) continue;
+          if (isMine(id)) {
+            reached = plotId(x, z);
+            break;
+          }
+          if (this.plotStatus(nx, nz) !== 'buyable') continue;
+          prev.set(id, plotId(x, z));
+          todo.push([nx, nz]);
         }
-        todo.push([nx, nz]);
       }
+      if (reached === null) continue; // walled in: cannot be joined to the store
+      for (let id = reached; id !== null; id = prev.get(id)) planned.add(id);
     }
-    if (reached === null) return null;
-    const plots = [];
-    for (let id = reached; id !== null; id = prev.get(id)) plots.push({ px: id % PLOTS_W, pz: Math.floor(id / PLOTS_W) });
+    if (!planned.size) return null;
+    const plots = [...planned].map((id) => ({ px: id % PLOTS_W, pz: Math.floor(id / PLOTS_W) }));
     const bought = this.plotsBought();
     let cost = 0;
     for (let i = 0; i < plots.length; i++) cost += LAND.base + LAND.step * (bought + i);
@@ -361,7 +381,12 @@ export class Game {
 
   /** Buy plot (px, pz), with the plots that connect it to the store (see landOffer). */
   buyLand(px, pz) {
-    const offer = this.landOffer(px, pz);
+    return this.buyLandMany([{ px, pz }]);
+  }
+
+  /** Buy several plots at once (see landOfferMany). */
+  buyLandMany(list) {
+    const offer = this.landOfferMany(list);
     if (!this.isOpen || !offer) return false;
     const cost = offer.cost;
     if (this.s.cash < cost) {

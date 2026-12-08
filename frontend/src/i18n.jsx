@@ -378,6 +378,7 @@ const en = {
   'update.reload': 'Reload now',
   'hud.version': 'Version {build}',
   'err.OUTDATED': 'This page runs an old version of the game. Reload the page.',
+  'land.areaTip': 'Tip: hold Shift and drag over the grass to buy a whole area at once.',
 };
 
 const nl = {
@@ -758,6 +759,7 @@ const nl = {
   'update.reload': 'Nu herladen',
   'hud.version': 'Versie {build}',
   'err.OUTDATED': 'Deze pagina draait een oude versie van het spel. Herlaad de pagina.',
+  'land.areaTip': 'Tip: houd Shift ingedrukt en sleep over het gras om een heel stuk in één keer te kopen.',
 };
 
 const ru = {
@@ -1132,6 +1134,7 @@ const ru = {
   'update.reload': 'Перезагрузить',
   'hud.version': 'Версия {build}',
   'err.OUTDATED': 'На этой странице старая версия игры. Перезагрузите страницу.',
+  'land.areaTip': 'Совет: удерживайте Shift и проведите по траве, чтобы купить сразу целый участок.',
 };
 
 export const DICTS = { en, nl, ru };

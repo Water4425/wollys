@@ -62,9 +62,11 @@ export function RivalDialog({ game, rivalId, onClose }) {
 }
 
 /** Confirm buying a plot of land (with the plots that connect it to the store). */
+/** Confirm buying land: one plot (plot = {px, pz}) or an area (plot = {area: [{px, pz}, ...]}). */
 export function BuyLand({ game, plot, onClose }) {
   const { t, money } = useI18n();
-  const offer = game.landOffer(plot.px, plot.pz);
+  const list = plot.area ?? [plot];
+  const offer = game.landOfferMany(list);
   useEffect(() => {
     if (!offer) onClose(); // bought or no longer for sale
   }, [offer, onClose]);
@@ -72,7 +74,7 @@ export function BuyLand({ game, plot, onClose }) {
   const n = offer.plots.length;
   const afford = offer.cost <= game.s.cash;
   const buy = () => {
-    if (game.buyLand(plot.px, plot.pz)) onClose();
+    if (game.buyLandMany(list)) onClose();
   };
   return (
     <Modal title={`🌱 ${t('land.confirmTitle')}`} onClose={onClose} className="buy-land"
@@ -85,7 +87,8 @@ export function BuyLand({ game, plot, onClose }) {
         </div>
       )}>
       <p>{t('land.confirmSize', { plots: n, m2: n * PLOT * PLOT })}</p>
-      {n > 1 && <p className="muted">{t('land.connect', { n: n - 1 })}</p>}
+      {!plot.area && n > 1 && <p className="muted">{t('land.connect', { n: n - 1 })}</p>}
+      {!plot.area && <p className="muted small-text">💡 {t('land.areaTip')}</p>}
       <p className="muted small-text">{t('land.rentNote', { rent: money(COSTS.rentPerPlot * n) })}</p>
       {!afford && <p className="neg">{t('land.noCash', { cash: money(game.s.cash) })}</p>}
       {!game.isOpen && <p className="neg">{t('toast.closed')}</p>}
