@@ -106,6 +106,8 @@ Both development and production builds have a money cheat for every player, admi
 not: `addMoney(1000)` in the browser console (a negative number takes money away). It saves the
 game right away, prints the new cash and shows up in the ledger as “Cheat”.
 `viewNextRivalStoreCreationTime()` tells the day and hour the next rival store will be founded.
+`removeRivalStore('name')` sends the police to raid that rival store: it closes at once and one game
+day later it is gone and its land is free (a unique start of the name is enough).
 `viewItemIDList()` lists every item (bears, rabbits, furniture) with its id, and
 `addItemToInventory(id, amount)` puts that many in the stockroom (by number or key, e.g.
 `addItemToInventory('shelf_large', 2)`).

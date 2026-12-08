@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, isHomePlot, FRONT } from './engine.js';
 import {
-  DAY_END, DAY_START, DELIVERY_MINUTES, BEAR_COLORS, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
+  LOT_W, DAY_END, DAY_START, DELIVERY_MINUTES, BEAR_COLORS, SKILL, SELL_BACK, FURNITURE, HIMARS, RIVALS, BEAR_KEYS, EMPLOYEES, GOALS, LAND, LOANS, MARKETING, SPECIAL_ORDERS, STORE_Z0, LOT_D,
 } from './catalog.js';
 
 function seeded(seed = 1) {
@@ -895,4 +895,29 @@ test('a checkpoint alarm just before closing does not flash all of the next day'
   g.s.minute = DAY_END - 4; // the next day, at a time of day before the alarm was set
   assert.equal(g.alarmOn(1), false);
   assert.equal(g.scanOk(1), false);
+});
+
+test('removeRivalStore: the police raid the store, a day later it is gone and the land is free', () => {
+  const g = new Game(null, { random: seeded() });
+  runMinutes(g, 60);
+  assert.ok(g.spawnRival());
+  assert.ok(g.spawnRival());
+  const [r, other] = g.s.rivals;
+  r.status = 'open';
+  other.status = 'open';
+  assert.equal(g.removeRivalStore('no such store'), null);
+  const res = g.removeRivalStore(r.name.toUpperCase());
+  assert.equal(res.name, r.name);
+  assert.equal(r.status, 'raided');
+  assert.equal(g.removeRivalStore(r.name), null, 'already raided');
+  const shareOther = Math.min(RIVALS.maxShare, RIVALS.share + RIVALS.sharePerPlot * (other.plots.length - 2));
+  assert.ok(Math.abs(g.rivalShare() - shareOther) < 1e-9, 'the raided store takes no customers');
+  const plot = r.plots[0];
+  const left = r.raidEnds - g.absMinute;
+  g.advanceTime(left - 5);
+  assert.ok(g.s.rivals.includes(r), 'still there just before the day is up');
+  g.advanceTime(10);
+  assert.ok(!g.s.rivals.includes(r), 'gone after a day');
+  assert.ok(g.s.rivals.includes(other));
+  assert.equal(g.plotStatus(plot % (LOT_W / 2), Math.floor(plot / (LOT_W / 2))), 'buyable');
 });

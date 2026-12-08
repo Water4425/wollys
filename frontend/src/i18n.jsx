@@ -395,6 +395,9 @@ const en = {
   'admin.newPassword': 'New password for {name}:',
   'admin.renamed': 'Renamed to {name}.',
   'admin.passwordSet': 'New password set for {name}. They are logged out everywhere.',
+  'toast.raid': '🚔 The police are raiding {name}. It is closed, and gone in a day.',
+  'toast.raidOver': '🚔 {name} has been shut down. The land is free again.',
+  'rival.raided': '🚔 Police raid: closed, gone on day {day} at {time}',
 };
 
 const nl = {
@@ -792,6 +795,9 @@ const nl = {
   'admin.newPassword': 'Nieuw wachtwoord voor {name}:',
   'admin.renamed': 'Hernoemd naar {name}.',
   'admin.passwordSet': 'Nieuw wachtwoord ingesteld voor {name}. Diegene is overal uitgelogd.',
+  'toast.raid': '🚔 De politie doet een inval bij {name}. De winkel is dicht en over een dag weg.',
+  'toast.raidOver': '🚔 {name} is gesloten. De grond is weer vrij.',
+  'rival.raided': '🚔 Politie-inval: dicht, weg op dag {day} om {time}',
 };
 
 const ru = {
@@ -1183,6 +1189,9 @@ const ru = {
   'admin.newPassword': 'Новый пароль для {name}:',
   'admin.renamed': 'Переименовано в {name}.',
   'admin.passwordSet': 'Новый пароль для {name} установлен. Все его сеансы завершены.',
+  'toast.raid': '🚔 Полиция проводит обыск в {name}. Магазин закрыт и через день исчезнет.',
+  'toast.raidOver': '🚔 {name} закрыт навсегда. Земля снова свободна.',
+  'rival.raided': '🚔 Обыск: закрыт, исчезнет в день {day} в {time}',
 };
 
 export const DICTS = { en, nl, ru };

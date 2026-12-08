@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { COSTS, HIMARS, PLOT, RIVALS } from '../game/catalog.js';
 import { useI18n } from '../i18n.jsx';
+import { clock } from './format.js';
 import Modal from './Modal.jsx';
 
 /** One rival store: what it is doing, and the launch button. */
@@ -13,9 +14,11 @@ function RivalRow({ game, r }) {
       <div>
         <strong style={{ color: r.color }}>🏪 {r.name}</strong>
         <div className="muted small-text">
-          {r.status === 'open'
-            ? t('rival.open', { share })
-            : t('rival.building', { pct: Math.floor((r.progress / (RIVALS.buildHours * 60)) * 100) })}
+          {r.status === 'raided'
+            ? t('rival.raided', { day: Math.floor(r.raidEnds / 1440) + 1, time: clock(r.raidEnds % 1440) })
+            : r.status === 'open'
+              ? t('rival.open', { share })
+              : t('rival.building', { pct: Math.floor((r.progress / (RIVALS.buildHours * 60)) * 100) })}
           {' · '}{t('rival.plots', { n: r.plots.length })}
         </div>
       </div>

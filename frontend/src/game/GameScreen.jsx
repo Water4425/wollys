@@ -157,6 +157,21 @@ function GameView({ game, user, onLogout, onNewGame }) {
       console.info(`Stockroom now has ${it.have} × ${it.key}`);
       return it.have;
     };
+    // removeRivalStore('Bear Barn'): the police raid that rival store; a game day later it is gone
+    window.removeRivalStore = (name) => {
+      const r = game.removeRivalStore(name);
+      if (!r) {
+        const names = game.s.rivals.filter((x) => x.status !== 'raided').map((x) => x.name);
+        console.warn(names.length
+          ? `removeRivalStore needs the name of one rival store (a unique start is enough): ${names.map((n) => `"${n}"`).join(', ')}`
+          : 'There is no rival store to raid.');
+        return null;
+      }
+      save();
+      const time = `${String(Math.floor(r.endsMinute / 60)).padStart(2, '0')}:${String(r.endsMinute % 60).padStart(2, '0')}`;
+      console.info(`🚔 The police are raiding ${r.name}. It is gone on day ${r.endsDay} at ${time}.`);
+      return { name: r.name, gone: { day: r.endsDay, time } };
+    };
     // time skip: advanceTime(60) runs the game an hour forward. It runs in slices of a few game
     // hours with a pause in between, so the page keeps responding during a long skip.
     window.advanceTime = (minutes) => {
@@ -197,6 +212,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
     if (import.meta.env.DEV) window.wolly = game; // for debugging in the browser console
     return () => {
       delete window.addMoney;
+      delete window.removeRivalStore;
       delete window.viewNextRivalStoreCreationTime;
       delete window.advanceTime;
       delete window.viewItemIDList;

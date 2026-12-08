@@ -15,6 +15,9 @@
 
 import { DAY_START, HOME_D, HOME_W, HIMARS, LAST_ENTRY, LOT_D, LOT_W, PLOT, RIVALS, STORE_Z0 } from './catalog.js';
 
+/** How long a police raid lasts before the store is gone: one game day. */
+const RAID_MINUTES = 24 * 60;
+
 const PLOTS_W = LOT_W / PLOT;
 const PLOTS_D = LOT_D / PLOT;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -171,6 +174,7 @@ export const rivalMethods = {
   /** Every morning: maybe a new rival, and open rivals may buy more land. */
   rivalsMorning() {
     const s = this.s;
+    this.endRaids();
     for (const r of s.rivals) {
       if (r.status !== 'open' || this.random() >= RIVALS.growChance) continue;
       const options = [];
@@ -245,7 +249,7 @@ export const rivalMethods = {
   syncRivals() {
     this.rt.rivalPeople = (this.rt.rivalPeople ?? []).filter((p) => this.s.rivals.some((r) => r.id === p.rivalId));
     for (const r of this.s.rivals) {
-      if (this.rt.rivalPeople.some((p) => p.rivalId === r.id)) continue;
+      if (r.status === 'raided' || this.rt.rivalPeople.some((p) => p.rivalId === r.id)) continue;
       const p = {
         id: `r${r.id}`, rivalId: r.id, x: this.random() < 0.5 ? -4 : LOT_W + 4, z: SIDEWALK_Z,
         heading: 0, path: [], timer: 0, shirt: r.color,
@@ -297,6 +301,7 @@ export const rivalMethods = {
 
   updateRivals(dt) {
     const s = this.s;
+    this.endRaids();
     if (s.nextRival === undefined) this.scheduleRival(s.day + 1); // older saves
     const n = s.nextRival;
     if (n && (s.day > n.day || (s.day === n.day && s.minute >= n.minute))) {
@@ -397,6 +402,53 @@ export const rivalMethods = {
     this.rt.explosions = this.rt.explosions.filter((e) => e.t < 1);
   },
 
+  /**
+   * Console command removeRivalStore(name): the police raid that rival store. It closes at once
+   * (no customers, no building, no growing; its owner and shoppers leave) and one game day later it
+   * is gone and its land is free. Name: case does not matter, a unique start is enough.
+   * Returns {name, endsDay, endsMinute}, or null when no single store (that is not already raided) matches.
+   */
+  removeRivalStore(name) {
+    const want = String(name ?? '').trim().toLowerCase();
+    if (!want) return null;
+    const rivals = this.s.rivals.filter((r) => r.status !== 'raided');
+    const exact = rivals.filter((r) => r.name.toLowerCase() === want);
+    const start = rivals.filter((r) => r.name.toLowerCase().startsWith(want));
+    const r = exact.length === 1 ? exact[0] : start.length === 1 ? start[0] : null;
+    if (!r) return null;
+    r.status = 'raided';
+    r.raidEnds = this.absMinute + RAID_MINUTES;
+    this.emptyRival(r.id);
+    this.notify('toast.raid', { name: r.name }, 'bad');
+    this.changed();
+    return { name: r.name, endsDay: Math.floor(r.raidEnds / 1440) + 1, endsMinute: Math.floor(r.raidEnds % 1440) };
+  },
+
+  /** Raided stores whose day is up close for good: the land is free again. */
+  endRaids() {
+    const s = this.s;
+    const done = s.rivals.filter((r) => r.status === 'raided' && this.absMinute >= r.raidEnds);
+    if (!done.length) return;
+    s.rivals = s.rivals.filter((r) => !done.includes(r));
+    for (const r of done) {
+      this.emptyRival(r.id);
+      this.notify('toast.raidOver', { name: r.name });
+    }
+    if (!s.nextRival) this.scheduleRival(s.day + 1);
+    this.changed();
+  },
+
+  /** Whoever was in or walking to that store leaves, its owner too. */
+  emptyRival(rivalId) {
+    this.rt.rivalPeople = (this.rt.rivalPeople ?? []).filter((p) => p.rivalId !== rivalId);
+    for (const c of this.rt.customers) {
+      if (c.rivalId === rivalId && c.state === 'rival') {
+        c.state = 'rivalLeave';
+        c.path = [{ x: c.x, z: SIDEWALK_Z }, ...this.wayHome(c)];
+      }
+    }
+  },
+
   destroyRival(rivalId, at) {
     const s = this.s;
     const r = s.rivals.find((x) => x.id === rivalId);
@@ -404,14 +456,7 @@ export const rivalMethods = {
     s.rivals = s.rivals.filter((x) => x !== r);
     this.rt.explosions.push({ id: `e${this.rt.nextCid++}`, x: at.x, z: at.z, t: 0 });
     this.rt.craters.push({ id: `k${this.rt.nextCid++}`, x: at.x, z: at.z, cells: r.plots.flatMap(cellsOfPlot) });
-    // whoever was in or walking to that store runs off
-    this.rt.rivalPeople = this.rt.rivalPeople.filter((p) => p.rivalId !== rivalId);
-    for (const c of this.rt.customers) {
-      if (c.rivalId === rivalId && c.state === 'rival') {
-        c.state = 'rivalLeave';
-        c.path = [{ x: c.x, z: SIDEWALK_Z }, ...this.wayHome(c)];
-      }
-    }
+    this.emptyRival(rivalId); // whoever was in or walking to that store runs off
     s.reputation = Math.max(0, s.reputation - HIMARS.reputation);
     if (!s.nextRival) this.scheduleRival(s.day + 1);
     s.totals.missiles = (s.totals.missiles ?? 0) + 1;

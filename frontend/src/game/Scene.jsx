@@ -66,6 +66,11 @@ const M = {
   gate: mat('#dfe5ea', { metalness: 0.3, roughness: 0.35 }),
   alarmOff: mat('#7a8a96', { emissive: '#3a4650', emissiveIntensity: 0.4 }),
   alarmOn: mat('#ff3b3b', { emissive: '#ff2020', emissiveIntensity: 2 }),
+  policeBlue: mat('#1f3a93'),
+  sirenRed: mat('#ff3030', { emissive: '#ff1010', emissiveIntensity: 3 }),
+  sirenBlue: mat('#3060ff', { emissive: '#1040ff', emissiveIntensity: 3 }),
+  sirenOff: mat('#5a5f6a'),
+  tape: mat('#ffd21f', { emissive: '#806600', emissiveIntensity: 0.3 }),
   wrapper: mat('#e9a23b'),
   pants: mat('#3b4252'),
   hair: mat('#4a3426'),
@@ -961,7 +966,8 @@ function RivalStore({ game, r, onRival }) {
   const trimMat = useMemo(() => mat(r.color), [r.color]);
   const floorMat = useMemo(() => mat(new THREE.Color(r.color).lerp(new THREE.Color('#ffffff'), 0.78)), [r.color]);
   const sign = useTextTexture(r.name, r.color);
-  const built = r.status === 'open' ? 1 : Math.min(1, r.progress / (RIVALS.buildHours * 60));
+  const built = r.status === 'building' ? Math.min(1, r.progress / (RIVALS.buildHours * 60)) : 1;
+  const done = r.status !== 'building'; // open, or closed by a police raid
   // the shelf goes on the cell farthest from the door
   const far = cells.reduce((a, c) => (Math.hypot(c.x - door.x, c.z - door.z) > Math.hypot(a.x - door.x, a.z - door.z) ? c : a), cells[0]);
   const signAt = { x: door.x + 0.5 + door.dx * 0.55, z: door.z + 0.5 + door.dz * 0.55 };
@@ -976,7 +982,7 @@ function RivalStore({ game, r, onRival }) {
       onPointerOut={() => { document.body.style.cursor = ''; }}
     >
       {cells.map((c) => (
-        <Box key={`${c.x}-${c.z}`} material={r.status === 'open' ? floorMat : M.dirt}
+        <Box key={`${c.x}-${c.z}`} material={done ? floorMat : M.dirt}
           position={[c.x + 0.5, 0.012, c.z + 0.5]} scale={[1, 0.02, 1]} />
       ))}
       <group scale={[1, Math.max(0.04, built), 1]}>
@@ -990,7 +996,8 @@ function RivalStore({ game, r, onRival }) {
           <Box material={M.scaffold} position={[0, 1.2, 0]} scale={[1.1, 0.04, 0.04]} rotation={[0, Math.PI / 4, 0]} />
         </group>
       ))}
-      {r.status === 'open' && (
+      {r.status === 'raided' && <PoliceRaid door={door} />}
+      {done && (
         <>
           <group position={[far.x + 0.5, 0, far.z + 0.5]}>
             <Box material={M.wood} position={[0, 0.45, 0]} scale={[0.8, 0.9, 0.5]} />
@@ -1004,6 +1011,46 @@ function RivalStore({ game, r, onRival }) {
           </mesh>
         </>
       )}
+    </group>
+  );
+}
+
+/**
+ * A police raid at a rival store: a police car with flashing lights outside the door, two officers
+ * and tape across the entrance.
+ */
+function PoliceRaid({ door }) {
+  const red = useRef();
+  const blue = useRef();
+  useFrame(({ clock }) => {
+    const on = Math.floor(clock.elapsedTime * 4) % 2 === 0;
+    if (red.current) red.current.material = on ? M.sirenRed : M.sirenOff;
+    if (blue.current) blue.current.material = on ? M.sirenOff : M.sirenBlue;
+  });
+  const out = { x: door.x + 0.5 + door.dx * 2.2, z: door.z + 0.5 + door.dz * 2.2 };
+  const along = Math.atan2(door.dx, door.dz) + Math.PI / 2; // parked along the wall
+  const officers = [-0.45, 0.45].map((k) => ({
+    x: door.x + 0.5 + door.dx * 0.95 + door.dz * k,
+    z: door.z + 0.5 + door.dz * 0.95 - door.dx * k,
+    heading: Math.atan2(door.dx, door.dz),
+  }));
+  const tape = { x: door.x + 0.5 + door.dx * 0.52, z: door.z + 0.5 + door.dz * 0.52 };
+  return (
+    <group>
+      <group position={[out.x, 0, out.z]} rotation={[0, along, 0]}>
+        <Car car={{ x: 0, z: 0, heading: 0, color: '#f4f6fb' }} />
+        <Box material={M.policeBlue} position={[0, 0.5, 0]} scale={[1.12, 0.12, 1.6]} />
+        <Box material={M.sirenOff} position={[0, 1.02, -0.12]} scale={[0.6, 0.08, 0.2]} />
+        <mesh ref={red} geometry={box} material={M.sirenRed} position={[-0.18, 1.1, -0.12]} scale={[0.22, 0.1, 0.18]} />
+        <mesh ref={blue} geometry={box} material={M.sirenBlue} position={[0.18, 1.1, -0.12]} scale={[0.22, 0.1, 0.18]} />
+      </group>
+      {officers.map((o, i) => (
+        <Person key={i} who={o} shirt={M.policeBlue} skin={i ? '#c68642' : '#f1c27d'} carrying={null} cap />
+      ))}
+      <Box material={M.tape} position={[tape.x, 0.75, tape.z]} rotation={[0, Math.atan2(door.dx, door.dz) + Math.PI / 2, 0.08]}
+        scale={[1.05, 0.08, 0.02]} />
+      <Box material={M.tape} position={[tape.x, 0.45, tape.z]} rotation={[0, Math.atan2(door.dx, door.dz) + Math.PI / 2, -0.08]}
+        scale={[1.05, 0.08, 0.02]} />
     </group>
   );
 }
