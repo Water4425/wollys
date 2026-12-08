@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { useNaturalWalk } from '../ui/settings.js';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { DOOR_X, FURNITURE, LOT_D, LOT_W, PLOT, RIVALS, STORE_START_W, STORE_Z0 } from './catalog.js';
@@ -816,6 +817,7 @@ function Ghost({ game, placing, cell }) {
 // ---------- people ----------
 
 function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = false }) {
+  const naturalWalk = useNaturalWalk();
   const ref = useRef();
   const legs = useRef([]);
   const arms = useRef([]);
@@ -824,7 +826,14 @@ function Person({ who, shirt, skin, carrying, basket = false, items = '', cap = 
     const g = ref.current;
     if (!g) return;
     g.position.set(who.x, 0, who.z);
-    g.rotation.y = who.heading ?? 0;
+    const heading = who.heading ?? 0;
+    if (naturalWalk) {
+      // turn smoothly towards the walking direction (the shortest way round)
+      const diff = Math.atan2(Math.sin(heading - g.rotation.y), Math.cos(heading - g.rotation.y));
+      g.rotation.y += diff * Math.min(1, dt * 10);
+    } else {
+      g.rotation.y = heading;
+    }
     const moved = Math.hypot(who.x - last.current.x, who.z - last.current.z);
     last.current.x = who.x;
     last.current.z = who.z;

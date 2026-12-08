@@ -921,3 +921,46 @@ test('removeRivalStore: the police raid the store, a day later it is gone and th
   assert.ok(g.s.rivals.includes(other));
   assert.equal(g.plotStatus(plot % (LOT_W / 2), Math.floor(plot / (LOT_W / 2))), 'buyable');
 });
+
+test('natural walking cuts corners but never walks through furniture or walls', () => {
+  const day = (natural) => {
+    const g = new Game(null, { random: seeded(5) });
+    g.naturalWalk = natural;
+    g.s.cash = 1e5;
+    g.s.inventory.furniture.shelf_large = 2;
+    assert.ok(g.place('shelf_large', 3, 20, 0));
+    assert.ok(g.place('shelf_large', 3, 22, 0));
+    for (const f of g.s.furniture) g.setRestock(f.id, 'white');
+    g.s.inventory.bears.white = 200;
+    g.hire('stocker');
+    let inside = 0;
+    let crossings = 0;
+    let walked = 0;
+    const last = new Map();
+    for (let i = 0; i < 2000 && g.isOpen; i++) {
+      g.tick(0.25);
+      const grid = g.blockedGrid();
+      for (const p of [...g.rt.customers, ...g.rt.staff]) {
+        const x = Math.floor(p.x);
+        const z = Math.floor(p.z);
+        if (g.ownsCell(x, z) && grid[z * g.s.width + x]) inside++;
+        const prev = last.get(p);
+        if (prev) {
+          walked += Math.hypot(p.x - prev.x, p.z - prev.z);
+          // changing room may only happen by stepping straight through a doorway (one cell, not diagonally)
+          const a = g.roomOf(Math.floor(prev.x), Math.floor(prev.z));
+          const b = g.roomOf(x, z);
+          if (a !== b && Math.abs(Math.floor(prev.x) - x) + Math.abs(Math.floor(prev.z) - z) > 1) crossings++;
+        }
+        last.set(p, { x: p.x, z: p.z });
+      }
+    }
+    return { inside, crossings, walked, sales: g.s.dayStats.sales, served: g.s.dayStats.customers };
+  };
+  const grid = day(false);
+  const natural = day(true);
+  assert.ok(natural.inside <= grid.inside, `in furniture: natural ${natural.inside}, grid ${grid.inside}`);
+  assert.ok(natural.crossings <= grid.crossings, `through walls: natural ${natural.crossings}, grid ${grid.crossings}`);
+  assert.ok(natural.served >= grid.served * 0.8, 'the store works as well');
+  assert.ok(natural.walked < grid.walked, 'shorter, straighter walks');
+});

@@ -9,6 +9,8 @@ import Banners from '../ui/Banners.jsx';
 import Toasts from '../ui/Toasts.jsx';
 import ComputerPanel from '../ui/ComputerPanel.jsx';
 import ShelfPanel, { MainRegisterPanel } from '../ui/ShelfPanel.jsx';
+import SettingsPanel from '../ui/SettingsPanel.jsx';
+import { useNaturalWalk } from '../ui/settings.js';
 import { BuyLand, DaySummary, GameOver, Help, RivalDialog } from '../ui/Dialogs.jsx';
 import AdminPanel from '../ui/AdminPanel.jsx';
 import { weekday } from './engine.js';
@@ -66,6 +68,8 @@ export default function GameScreen({ user, onLogout }) {
 
 function GameView({ game, user, onLogout, onNewGame }) {
   const { t } = useI18n();
+  const naturalWalk = useNaturalWalk();
+  useEffect(() => { game.naturalWalk = naturalWalk; }, [game, naturalWalk]);
   const version = useSyncExternalStore(game.subscribe, game.getVersion);
   const [saveState, setSaveState] = useState('saved');
   const [panel, setPanel] = useState(null); // null | {kind: 'computer' | 'help' | 'admin'} | {kind: 'shelf', id}
@@ -293,7 +297,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
     <div className={`game ${placing ? 'is-placing' : ''}`}>
       <TopBar game={game} user={user} saveState={saveState}
         onHelp={() => setPanel({ kind: 'help' })} onNewGame={onNewGame} onLogout={logout}
-        onAdmin={() => setPanel({ kind: 'admin' })} />
+        onAdmin={() => setPanel({ kind: 'admin' })} onSettings={() => setPanel({ kind: 'settings' })} />
       <main className="stage">
         <Scene game={game} version={version} t={t} placing={placing}
           onPlaceAt={placeAt} onOpenFurniture={openFurniture} onOpenComputer={openComputer} onBuyLand={setLandToBuy}
@@ -310,6 +314,7 @@ function GameView({ game, user, onLogout, onNewGame }) {
       {panel?.kind === 'shelf' && <ShelfPanel game={game} id={panel.id} onClose={closePanel} onMove={startMove} />}
       {panel?.kind === 'help' && <Help onClose={closePanel} />}
       {panel?.kind === 'admin' && user.admin && <AdminPanel user={user} onClose={closePanel} />}
+      {panel?.kind === 'settings' && <SettingsPanel onClose={closePanel} />}
       {s.summary && !s.gameOver && <DaySummary summary={s.summary} onNext={nextDay} hasGuard={game.hasGuard()} />}
       {s.gameOver && <GameOver cash={s.cash} onRestart={onNewGame} />}
     </div>

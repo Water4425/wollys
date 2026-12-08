@@ -398,6 +398,9 @@ const en = {
   'toast.raid': '🚔 The police are raiding {name}. It is closed, and gone in a day.',
   'toast.raidOver': '🚔 {name} has been shut down. The land is free again.',
   'rival.raided': '🚔 Police raid: closed, gone on day {day} at {time}',
+  'settings.title': 'Settings',
+  'settings.naturalWalk': 'Natural walking',
+  'settings.naturalWalkHelp': 'People walk straight across open floor and turn smoothly, instead of moving square by square along the grid.',
 };
 
 const nl = {
@@ -798,6 +801,9 @@ const nl = {
   'toast.raid': '🚔 De politie doet een inval bij {name}. De winkel is dicht en over een dag weg.',
   'toast.raidOver': '🚔 {name} is gesloten. De grond is weer vrij.',
   'rival.raided': '🚔 Politie-inval: dicht, weg op dag {day} om {time}',
+  'settings.title': 'Instellingen',
+  'settings.naturalWalk': 'Natuurlijk lopen',
+  'settings.naturalWalkHelp': 'Mensen lopen recht over de vrije vloer en draaien vloeiend, in plaats van vakje voor vakje langs het raster.',
 };
 
 const ru = {
@@ -1192,6 +1198,9 @@ const ru = {
   'toast.raid': '🚔 Полиция проводит обыск в {name}. Магазин закрыт и через день исчезнет.',
   'toast.raidOver': '🚔 {name} закрыт навсегда. Земля снова свободна.',
   'rival.raided': '🚔 Обыск: закрыт, исчезнет в день {day} в {time}',
+  'settings.title': 'Настройки',
+  'settings.naturalWalk': 'Естественная ходьба',
+  'settings.naturalWalkHelp': 'Люди идут напрямую по свободному полу и плавно поворачивают, а не по клеткам сетки.',
 };
 
 export const DICTS = { en, nl, ru };

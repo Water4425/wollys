@@ -1445,6 +1445,7 @@ export class Game {
 
   move(c, dt) {
     let step = WALK_SPEED * dt;
+    if (this.naturalWalk) this.cutCorners(c);
     while (step > 0 && c.path.length) {
       const t = c.path[0];
       const dx = t.x - c.x;
@@ -1464,6 +1465,61 @@ export class Game {
       }
     }
     return c.path.length === 0;
+  }
+
+  // ---------- natural walking (a player setting) ----------
+
+  /**
+   * With natural walking on, people head straight for a later point of their route whenever the way
+   * there is clear, instead of from cell centre to cell centre. They never skip a stop (the basket
+   * stand), and never cut through a wall, a door or furniture (see clearWalk).
+   */
+  cutCorners(c) {
+    for (let n = 0; n < 8 && c.path.length >= 2; n++) {
+      const next = c.path[0];
+      if (next.grab || !this.clearWalk(c, c.path[1])) return;
+      c.path.shift();
+    }
+  }
+
+  /**
+   * Which room a cell is in: your store, your home, a rival store or outside. Walls stand between
+   * rooms, so a straight line may not go from one into another.
+   */
+  roomOf(x, z) {
+    if (this.ownsCell(x, z)) return 'store';
+    if (x >= 0 && x < HOME_W && z >= STORE_Z0 - HOME_D && z < STORE_Z0) return 'home';
+    if (x >= 0 && z >= 0 && x < LOT_W && z < LOT_D) {
+      const plot = Math.floor(z / PLOT) * (LOT_W / PLOT) + Math.floor(x / PLOT);
+      const r = this.s.rivals.find((o) => o.plots.includes(plot));
+      if (r) return `r${r.id}`;
+    }
+    return 'out';
+  }
+
+  /** Whether someone at `from` can walk straight to `to`: one room, no furniture, a little room to spare. */
+  clearWalk(from, to) {
+    const room = this.roomOf(Math.floor(from.x), Math.floor(from.z));
+    if (this.roomOf(Math.floor(to.x), Math.floor(to.z)) !== room) return false;
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) return true;
+    const grid = room === 'store' ? this.blockedGrid() : null;
+    const width = this.s.width;
+    const px = (-dz / len) * 0.25; // half a body to either side
+    const pz = (dx / len) * 0.25;
+    const steps = Math.ceil(len / 0.2);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      for (const k of [-1, 0, 1]) {
+        const x = Math.floor(from.x + dx * t + px * k);
+        const z = Math.floor(from.z + dz * t + pz * k);
+        if (this.roomOf(x, z) !== room) return false;
+        if (grid && grid[z * width + x]) return false;
+      }
+    }
+    return true;
   }
 
   faceFurniture(c, f) {

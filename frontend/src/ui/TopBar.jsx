@@ -5,7 +5,7 @@ import { DAYS_PER_WEEK } from '../game/catalog.js';
 import { clock } from './format.js';
 import { BUILD } from '../version.js';
 
-function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
+function AccountMenu({ user, onNewGame, onLogout, onAdmin, onSettings }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -30,6 +30,7 @@ function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
           <div className="muted small-text">{t('auth.loggedInAs', { name: user.username })}</div>
           <div className="muted small-text">{t('hud.version', { build: BUILD })}</div>
           <hr />
+          <button className="btn small wide" onClick={() => { setOpen(false); onSettings(); }}>⚙️ {t('settings.title')}</button>
           {user.admin && (
             <>
               <button className="btn small wide" onClick={() => { setOpen(false); onAdmin(); }}>🛠️ {t('admin.title')}</button>
@@ -58,7 +59,7 @@ function AccountMenu({ user, onNewGame, onLogout, onAdmin }) {
 
 const SAVE_LABEL = { saved: 'hud.save', saving: 'hud.saving', failed: 'hud.saveFailed' };
 
-export default function TopBar({ game, user, saveState, onHelp, onNewGame, onLogout, onAdmin }) {
+export default function TopBar({ game, user, saveState, onHelp, onNewGame, onLogout, onAdmin, onSettings }) {
   const { t, money } = useI18n();
   const s = game.s;
   const week = Math.floor((s.day - 1) / DAYS_PER_WEEK) + 1;
@@ -81,7 +82,7 @@ export default function TopBar({ game, user, saveState, onHelp, onNewGame, onLog
       <span className={`save-state ${saveState}`}>{t(SAVE_LABEL[saveState])}</span>
       <LangToggle />
       <button className="btn ghost small" onClick={onHelp}>❓ {t('hud.help')}</button>
-      <AccountMenu user={user} onNewGame={onNewGame} onLogout={onLogout} onAdmin={onAdmin} />
+      <AccountMenu user={user} onNewGame={onNewGame} onLogout={onLogout} onAdmin={onAdmin} onSettings={onSettings} />
     </header>
   );
 }

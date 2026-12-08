@@ -337,3 +337,8 @@ input:focus, select:focus { outline: 2px solid var(--pink); outline-offset: 1px;
 
 /* rename / new password form in the admin user list */
 input.admin-edit { width: 13rem; padding: 4px 8px; font-size: 0.9rem; }
+
+/* settings window */
+.setting { display: flex; gap: 0.7em; align-items: flex-start; cursor: pointer; }
+.setting input { margin-top: 0.25em; width: 1.1em; height: 1.1em; }
+.block { display: block; }
