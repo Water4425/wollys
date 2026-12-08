@@ -14,10 +14,7 @@
    ~340 kB gzipped. Dropping unused drei helpers could trim it further.
 2. **Ideas**: seasonal events (Christmas rush), staff skills/levels, customer reviews,
    a second floor, more furniture (checkout lane, window display).
-3. **Hosting**: if the game is put on the internet (e.g. via Cloudflare Tunnel), set
-   `server.servlet.session.cookie.secure=true`, `server.forward-headers-strategy=framework`
-   and `server.address=127.0.0.1`, and a strong `WOLLY_ADMIN_PASSWORD`.
-4. `backend/package-lock.json` is a stray file (npm was run in `backend/`); it can be deleted.
+3. `backend/package-lock.json` is a stray file (npm was run in `backend/`); it can be deleted.
 
 ## Later (asked for, not started)
 
