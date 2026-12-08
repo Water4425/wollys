@@ -18,4 +18,9 @@ public interface InviteRepository extends JpaRepository<Invite, Long> {
     @Query("update Invite i set i.usedAt = :now, i.usedBy = :username "
             + "where i.tokenHash = :hash and i.usedAt is null and i.expiresAt > :now")
     int claim(@Param("hash") String hash, @Param("now") Instant now, @Param("username") String username);
+
+    /** Deletes the invites that can no longer be used (used or expired). Returns how many. */
+    @Modifying
+    @Query("delete from Invite i where i.usedAt is not null or i.expiresAt <= :now")
+    int deleteFinished(@Param("now") Instant now);
 }

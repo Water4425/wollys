@@ -54,6 +54,7 @@ function Invites() {
   const [invites, setInvites] = useState(null);
   const [created, setCreated] = useState(null);
   const [error, setError] = useState(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const load = useCallback(() => api.listInvites().then(setInvites, (e) => setError(errorKey(e))), []);
   useEffect(() => { load(); }, [load]);
 
@@ -75,6 +76,18 @@ function Invites() {
       setError(errorKey(e));
     }
   };
+
+  const clearHistory = async () => {
+    setConfirmClear(false);
+    setError(null);
+    try {
+      await api.clearInviteHistory();
+    } catch (e) {
+      setError(errorKey(e));
+    }
+    load();
+  };
+  const hasHistory = invites?.some((i) => inviteStatus(i, t).cls !== 'active');
 
   return (
     <section>
@@ -108,6 +121,17 @@ function Invites() {
           </tbody>
         </table>
       )}
+      {hasHistory && (confirmClear ? (
+        <div className="row end">
+          <span className="small-text">{t('admin.confirmClearHistory')}</span>
+          <button className="btn danger small" onClick={clearHistory}>{t('admin.clearHistory')}</button>
+          <button className="btn ghost small" onClick={() => setConfirmClear(false)}>{t('hud.confirmNo')}</button>
+        </div>
+      ) : (
+        <div className="row end">
+          <button className="btn ghost small" onClick={() => setConfirmClear(true)}>🧹 {t('admin.clearHistory')}</button>
+        </div>
+      ))}
     </section>
   );
 }

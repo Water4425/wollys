@@ -291,4 +291,17 @@ class AuthApiTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"cash\":1}"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void clearingTheInviteHistoryKeepsLinksThatStillWork() throws Exception {
+        register("ulla"); // uses up one invite
+        String open = invite();
+        MockHttpSession admin = admin();
+        mvc.perform(delete("/api/admin/invites").session(register("vera")).header("X-Wolly", "1")).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/invites").session(admin).header("X-Wolly", "1")).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/invites").session(admin))
+                .andExpect(jsonPath("$[?(@.usedAt != null)]").isEmpty())
+                .andExpect(jsonPath("$.length()").value(1));
+        registerWith("wim", open).andExpect(status().isOk()); // the link that still worked still works
+    }
 }

@@ -54,6 +54,12 @@ public class InviteService {
         return invites.findTop50ByOrderByCreatedAtDesc();
     }
 
+    /** Clears the invite history: used and expired invites. Links that still work are kept. */
+    @Transactional
+    public int clearHistory() {
+        return invites.deleteFinished(Instant.now());
+    }
+
     @Transactional
     public void revoke(long id) {
         invites.deleteById(id);

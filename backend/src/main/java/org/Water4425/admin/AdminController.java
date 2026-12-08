@@ -59,6 +59,12 @@ public class AdminController {
                 .toList();
     }
 
+    /** Clears the invite history (used and expired invites); links that still work stay. */
+    @DeleteMapping("/invites")
+    public Map<String, Object> clearInviteHistory() {
+        return Map.of("ok", true, "deleted", invites.clearHistory());
+    }
+
     @DeleteMapping("/invites/{id}")
     public Map<String, Object> revokeInvite(@PathVariable long id) {
         invites.revoke(id);

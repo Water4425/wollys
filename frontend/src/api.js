@@ -63,6 +63,7 @@ export const api = {
   createInvite: () => request('POST', '/api/admin/invites', {}),
   listInvites: () => request('GET', '/api/admin/invites'),
   revokeInvite: (id) => request('DELETE', `/api/admin/invites/${id}`),
+  clearInviteHistory: () => request('DELETE', '/api/admin/invites'),
   listUsers: () => request('GET', '/api/admin/users'),
   deleteUser: (id) => request('DELETE', `/api/admin/users/${id}`),
   resetProgress: (id) => request('DELETE', `/api/admin/users/${id}/save`),

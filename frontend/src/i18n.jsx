@@ -384,6 +384,8 @@ const en = {
   'update.reset.title': 'Your progress was reset',
   'update.reset.text': 'An administrator reset your progress. Reload to start a new store.',
   'err.RESET': 'Your progress was reset by an administrator. Reload the page.',
+  'admin.clearHistory': 'Clear history',
+  'admin.confirmClearHistory': 'Remove all used and expired invite links? Links that still work stay.',
 };
 
 const nl = {
@@ -770,6 +772,8 @@ const nl = {
   'update.reset.title': 'Je voortgang is gereset',
   'update.reset.text': 'Een beheerder heeft je voortgang gereset. Herlaad om een nieuwe winkel te beginnen.',
   'err.RESET': 'Je voortgang is gereset door een beheerder. Herlaad de pagina.',
+  'admin.clearHistory': 'Geschiedenis wissen',
+  'admin.confirmClearHistory': 'Alle gebruikte en verlopen uitnodigingslinks verwijderen? Links die nog werken blijven.',
 };
 
 const ru = {
@@ -1150,6 +1154,8 @@ const ru = {
   'update.reset.title': 'Ваш прогресс сброшен',
   'update.reset.text': 'Администратор сбросил ваш прогресс. Перезагрузите страницу, чтобы начать новый магазин.',
   'err.RESET': 'Администратор сбросил ваш прогресс. Перезагрузите страницу.',
+  'admin.clearHistory': 'Очистить историю',
+  'admin.confirmClearHistory': 'Удалить все использованные и просроченные ссылки-приглашения? Действующие ссылки останутся.',
 };
 
 export const DICTS = { en, nl, ru };
